@@ -10,6 +10,17 @@ import { getPhase, redeemBetaCode, validateBetaCodeForUser, validateUnusedBetaCo
 const scrypt = promisify(scryptCallback);
 const VERIFICATION_TTL_MS = 1000 * 60 * 60 * 24;
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
+const AUTH_WINDOW_MS = 15 * 60 * 1000;
+const AUTH_MAX_ATTEMPTS = 12;
+const authAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function enforceAuthThrottle(key: string) {
+  const now = Date.now();
+  const current = authAttempts.get(key);
+  if (!current || current.resetAt <= now) { authAttempts.set(key, { count: 1, resetAt: now + AUTH_WINDOW_MS }); return; }
+  current.count += 1;
+  if (current.count > AUTH_MAX_ATTEMPTS) throw new Error("AUTH_RATE_LIMITED");
+}
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -43,6 +54,17 @@ function publicOrigin(req: Request) {
   return `${protocol}://${host}`;
 }
 
+async function sendResetEmail(to: string, resetUrl: string) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error("RESEND_API_KEY is not configured");
+  const from = process.env.RESEND_FROM_EMAIL || "SKY Studio <onboarding@resend.dev>";
+  const response = await fetch(RESEND_ENDPOINT, {
+    method: "POST", headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ from, to: [to], subject: "Reset your SKY Studio password", html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#101820"><h1>Reset your SKY Studio password</h1><p>Use the link below to choose a new password. It expires in one hour.</p><p><a href="${resetUrl}" style="display:inline-block;background:#101820;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none">Reset password</a></p><p>If you did not request this, you can ignore this email.</p></div>` }),
+  });
+  if (!response.ok) throw new Error(`Password reset email failed: ${response.status}`);
+}
+
 async function sendVerificationEmail(to: string, verificationUrl: string) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error("RESEND_API_KEY is not configured");
@@ -61,6 +83,7 @@ async function sendVerificationEmail(to: string, verificationUrl: string) {
 }
 
 export async function signupWithEmail(req: Request, input: { email: string; password: string; name?: string; ageConfirmed: true; termsAccepted: true; betaCode?: string }) {
+  enforceAuthThrottle(`signup:${req.ip}`);
   const email = normalizeEmail(input.email);
   const existing = await db.getUserByEmail(email);
   if (existing) throw new Error(existing.emailVerifiedAt ? "EMAIL_ALREADY_REGISTERED" : "EMAIL_PENDING_VERIFICATION");
@@ -99,6 +122,7 @@ export async function resendVerificationEmail(req: Request, emailInput: string) 
 }
 
 export async function loginWithEmail(req: Request, res: Response, input: { email: string; password: string; betaCode?: string }) {
+  enforceAuthThrottle(`login:${req.ip}:${normalizeEmail(input.email)}`);
   const user = await db.getUserByEmail(normalizeEmail(input.email));
   if (!user?.passwordHash || !(await verifyPassword(input.password, user.passwordHash))) throw new Error("INVALID_CREDENTIALS");
   if (!user.emailVerifiedAt) throw new Error("EMAIL_NOT_VERIFIED");
@@ -108,7 +132,7 @@ export async function loginWithEmail(req: Request, res: Response, input: { email
     else await redeemBetaCode(user.id, input.betaCode);
   }
   await db.touchEmailLogin(user.id);
-  const sessionToken = await sdk.createSessionToken(user.openId, { name: user.name || user.email || "SKY student", expiresInMs: ONE_YEAR_MS });
+  const sessionToken = await sdk.createSessionToken(user.openId, { name: user.name || user.email || "SKY student", expiresInMs: ONE_YEAR_MS, sessionVersion: user.sessionVersion });
   res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(req), maxAge: ONE_YEAR_MS });
   return { id: user.id, name: user.name, email: user.email, focus: user.focus, coins: user.coins, aiCredits: user.aiCredits, premium: user.premium, planTier: user.planTier };
 }
@@ -119,4 +143,24 @@ export async function verifyEmail(rawToken: string) {
   const user = await db.markEmailVerified(token.userId, token.id);
   if (!user) throw new Error("USER_NOT_FOUND");
   return { email: user.email };
+}
+
+export async function requestPasswordReset(req: Request, emailInput: string) {
+  enforceAuthThrottle(`reset:${req.ip}`);
+  const email = normalizeEmail(emailInput);
+  const user = await db.getUserByEmail(email);
+  if (user?.passwordHash) {
+    const rawToken = randomBytes(32).toString("hex");
+    await db.createPasswordResetToken(user.id, hashToken(rawToken), new Date(Date.now() + 60 * 60 * 1000));
+    try { await sendResetEmail(email, `${publicOrigin(req)}/auth?reset=${encodeURIComponent(rawToken)}`); }
+    catch (error) { if (process.env.SKY_EMAIL_VERIFICATION_REQUIRED === "true") throw error; }
+  }
+  return { sent: true };
+}
+
+export async function resetPassword(rawToken: string, password: string) {
+  const token = await db.getActivePasswordResetToken(hashToken(rawToken));
+  if (!token || token.expiresAt.getTime() <= Date.now()) throw new Error("PASSWORD_RESET_LINK_EXPIRED");
+  await db.consumePasswordResetToken(token.id, token.userId, await hashPassword(password));
+  return { success: true };
 }

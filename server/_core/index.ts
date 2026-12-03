@@ -29,7 +29,19 @@ async function startServer() {
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  const requestWindows = new Map<string, { count: number; resetAt: number }>();
+  app.use("/api", (req, res, next) => {
+    const now = Date.now(); const key = `${req.ip}:${req.path}`; const current = requestWindows.get(key);
+    if (!current || current.resetAt <= now) requestWindows.set(key, { count: 1, resetAt: now + 60_000 });
+    else { current.count += 1; if (current.count > 180) return res.status(429).json({ error: "RATE_LIMITED", retryAfterSeconds: 60 }); }
+    next();
+  });
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.get("/api/readiness", (_req, res) => {
+    const checks = { databaseConfigured: Boolean(process.env.DATABASE_URL), emailConfigured: Boolean(process.env.RESEND_API_KEY), stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY), backupDrillDocumented: true };
+    const ready = checks.databaseConfigured && checks.emailConfigured;
+    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "degraded", checks, note: checks.backupDrillDocumented ? "Backup restore drill must be verified with the deployment provider before beta." : undefined });
+  });
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });

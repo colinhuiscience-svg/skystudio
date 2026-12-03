@@ -30,6 +30,10 @@ export const users = mysqlTable("users", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+  sessionVersion: int("sessionVersion").default(0).notNull(),
+  onboardingCompletedAt: timestamp("onboardingCompletedAt"),
+  aiConsentVersion: varchar("aiConsentVersion", { length: 32 }),
+  aiConsentAt: timestamp("aiConsentAt"),
 }, (table) => ({ emailIdx: index("users_email_idx").on(table.email) }));
 
 export const emailVerificationTokens = mysqlTable("emailVerificationTokens", {
@@ -52,6 +56,7 @@ export const articles = mysqlTable("articles", {
   status: mysqlEnum("status", ["draft", "published"]).default("draft").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  autosaveAt: timestamp("autosaveAt"),
   publishedAt: timestamp("publishedAt"),
 }, (table) => ({
   authorStatusIdx: index("articles_author_status_idx").on(table.authorId, table.status),
@@ -209,6 +214,79 @@ export const betaInvites = mysqlTable("betaInvites", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
+export const passwordResetTokens = mysqlTable("passwordResetTokens", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id),
+  tokenHash: varchar("tokenHash", { length: 128 }).notNull().unique(),
+  expiresAt: timestamp("expiresAt").notNull(),
+  consumedAt: timestamp("consumedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => ({ userIdx: index("password_reset_user_idx").on(table.userId, table.createdAt) }));
+
+export const articleRevisions = mysqlTable("articleRevisions", {
+  id: int("id").autoincrement().primaryKey(),
+  articleId: int("articleId").notNull().references(() => articles.id),
+  authorId: int("authorId").notNull().references(() => users.id),
+  title: varchar("title", { length: 240 }).notNull(),
+  abstract: text("abstract"),
+  body: text("body").notNull(),
+  focus: varchar("focus", { length: 160 }).notNull(),
+  tags: text("tags"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => ({ articleIdx: index("article_revisions_article_idx").on(table.articleId, table.createdAt) }));
+
+export const notifications = mysqlTable("notifications", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id),
+  type: varchar("type", { length: 64 }).notNull(),
+  title: varchar("title", { length: 180 }).notNull(),
+  body: text("body").notNull(),
+  href: varchar("href", { length: 255 }),
+  readAt: timestamp("readAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => ({ userIdx: index("notifications_user_idx").on(table.userId, table.createdAt) }));
+
+export const moderationReports = mysqlTable("moderationReports", {
+  id: int("id").autoincrement().primaryKey(),
+  reporterId: int("reporterId").notNull().references(() => users.id),
+  targetType: varchar("targetType", { length: 32 }).notNull(),
+  targetId: int("targetId").notNull(),
+  reason: varchar("reason", { length: 64 }).notNull(),
+  details: text("details"),
+  evidence: text("evidence"),
+  status: mysqlEnum("status", ["open", "reviewing", "resolved", "dismissed"]).default("open").notNull(),
+  reviewerNote: text("reviewerNote"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  resolvedAt: timestamp("resolvedAt"),
+}, (table) => ({ statusIdx: index("moderation_reports_status_idx").on(table.status, table.createdAt), reporterIdx: index("moderation_reports_reporter_idx").on(table.reporterId) }));
+
+export const blockedUsers = mysqlTable("blockedUsers", {
+  id: int("id").autoincrement().primaryKey(),
+  blockerId: int("blockerId").notNull().references(() => users.id),
+  blockedId: int("blockedId").notNull().references(() => users.id),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => ({ uniqueBlock: uniqueIndex("blocked_users_unique_idx").on(table.blockerId, table.blockedId) }));
+
+export const betaFeedback = mysqlTable("betaFeedback", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id),
+  task: varchar("task", { length: 160 }).notNull(),
+  blocker: text("blocker").notNull(),
+  severity: mysqlEnum("severity", ["low", "medium", "high", "critical"]).default("medium").notNull(),
+  details: text("details"),
+  followUp: boolean("followUp").default(false).notNull(),
+  status: mysqlEnum("status", ["open", "triaged", "closed"]).default("open").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => ({ feedbackIdx: index("beta_feedback_status_idx").on(table.status, table.createdAt) }));
+
+export const productEvents = mysqlTable("productEvents", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull().references(() => users.id),
+  name: varchar("name", { length: 80 }).notNull(),
+  metadata: text("metadata"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => ({ userEventIdx: index("product_events_user_idx").on(table.userId, table.name, table.createdAt) }));
+
 export const platformSettings = mysqlTable("platformSettings", {
   key: varchar("key", { length: 64 }).primaryKey(),
   value: varchar("value", { length: 160 }).notNull(),
@@ -232,3 +310,5 @@ export type ResearchNote = typeof researchNotes.$inferSelect;
 export type Purchase = typeof purchases.$inferSelect;
 export type TesterRegistration = typeof testerRegistrations.$inferSelect;
 export type BetaInvite = typeof betaInvites.$inferSelect;
+export type Notification = typeof notifications.$inferSelect;
+export type ModerationReport = typeof moderationReports.$inferSelect;

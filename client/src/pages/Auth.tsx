@@ -32,7 +32,8 @@ function authErrorMessage(message: string) {
 }
 
 export default function Auth() {
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [mode, setMode] = useState<"login" | "signup" | "reset">(() => new URLSearchParams(window.location.search).has("reset") ? "reset" : "login");
+  const resetToken = new URLSearchParams(window.location.search).get("reset") || "";
   const [email, setEmail] = useState(() => { try { return localStorage.getItem(REMEMBERED_EMAIL_KEY) || ""; } catch { return ""; } });
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -50,14 +51,21 @@ export default function Auth() {
   const signup = trpc.auth.signup.useMutation();
   const betaPhase = trpc.beta.phase.useQuery();
   const resendVerification = trpc.auth.resendVerification.useMutation();
+  const requestReset = trpc.auth.requestPasswordReset.useMutation();
+  const completeReset = trpc.auth.resetPassword.useMutation();
   const conciergePreview = trpc.concierge.preview.useMutation();
 
   const persistEmail = () => { try { if (rememberMe) localStorage.setItem(REMEMBERED_EMAIL_KEY, email.trim()); else localStorage.removeItem(REMEMBERED_EMAIL_KEY); } catch { /* Storage can be unavailable in private browsing. */ } };
-  const switchMode = (next: "login" | "signup") => { setMode(next); setPassword(""); setConfirmPassword(""); setAuthMessage(null); };
+  const switchMode = (next: "login" | "signup" | "reset") => { setMode(next); setPassword(""); setConfirmPassword(""); setAuthMessage(null); };
 
   const submitAuth = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setAuthMessage(null);
+    if (mode === "reset") {
+      if (!resetToken) { requestReset.mutate({ email: email.trim() }, { onSuccess: () => setAuthMessage({ type: "success", text: "If an account matches, a password reset link is on its way." }), onError: error => setAuthMessage({ type: "error", text: authErrorMessage(error.message) }) }); return; }
+      completeReset.mutate({ token: resetToken, password }, { onSuccess: () => { setMode("login"); window.history.replaceState({}, "", "/auth"); setAuthMessage({ type: "success", text: "Password updated. You can sign in now." }); }, onError: error => setAuthMessage({ type: "error", text: error.message.includes("EXPIRED") ? "That reset link has expired. Request a new one." : authErrorMessage(error.message) }) });
+      return;
+    }
     const fieldErrors = validateAuthFields({ email, password, confirmPassword, mode });
     if (fieldErrors.email || fieldErrors.password || fieldErrors.confirmPassword) {
       setAuthMessage({ type: "error", text: fieldErrors.email || fieldErrors.password || fieldErrors.confirmPassword || "Check your account details and try again." });
@@ -76,7 +84,7 @@ export default function Auth() {
     login.mutate({ email: email.trim(), password, betaCode: betaCode.trim() || undefined }, { onSuccess: () => window.location.assign("/dashboard"), onError: error => setAuthMessage({ type: "error", text: authErrorMessage(error.message) }) });
   };
 
-  const authPending = login.isPending || signup.isPending || resendVerification.isPending;
+  const authPending = login.isPending || signup.isPending || resendVerification.isPending || requestReset.isPending || completeReset.isPending;
   const isPending = authPending || betaPhase.isLoading;
   const betaAccessRequired = betaPhase.data === "beta";
   const showResend = mode === "login" && authMessage?.type === "error" && (authMessage.text.includes("Verify your email") || authMessage.text.includes("waiting for email"));
@@ -94,18 +102,19 @@ export default function Auth() {
       <div className="sky-brand auth-brand"><img className="sky-brand-mark sky-logo-image" src="/sky-butler-logo.png" alt="SKY cloud served by a butler" /><div><div className="sky-brand-word">SKY <span className="sky-beta-indicator">BETA</span></div><div className="sky-brand-sub">Studio / research</div></div></div>
       <div className="sky-login-kicker"><LockKeyhole size={13} /> Private research workspace</div>
       <div className="sky-auth-tabs" role="tablist" aria-label="Account access"><button className={mode === "login" ? "active" : ""} role="tab" aria-selected={mode === "login"} onClick={() => switchMode("login")}>Log in</button><button className={mode === "signup" ? "active" : ""} role="tab" aria-selected={mode === "signup"} onClick={() => switchMode("signup")}>Create account</button></div>
-      <h1>{mode === "login" ? "Continue your research." : "Make space for the question."}</h1>
+      <h1>{mode === "login" ? "Continue your research." : mode === "reset" ? "Reset your password." : "Make space for the question."}</h1>
       <form className={`sky-login-form ${authMessage?.type === "error" && authMessage.text.includes("not correct") ? "has-invalid-credentials" : ""}`} onSubmit={submitAuth} noValidate>
+        {mode === "reset" && !resetToken && <p className="sky-muted">Enter your account email and we will send a secure, time-limited reset link.</p>}
+        {mode !== "reset" || !resetToken ? <div><label className="sky-label" htmlFor="login-email">Email address</label><input id="login-email" className="sky-input" type="email" autoComplete="email" value={email} maxLength={SKY_LIMITS.email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" required /></div> : null}
         {mode === "signup" && <div><label className="sky-label" htmlFor="signup-name">Display name</label><input id="signup-name" className="sky-input" type="text" autoComplete="name" value={name} maxLength={SKY_LIMITS.displayName} dir="auto" onChange={event => setName(event.target.value)} placeholder="How should other students know you?" required /><small className="sky-field-note">{name.length}/{SKY_LIMITS.displayName}</small></div>}
-        <div><label className="sky-label" htmlFor="login-email">Email address</label><input id="login-email" className="sky-input" type="email" autoComplete="email" value={email} maxLength={SKY_LIMITS.email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" required /></div>
-        <div><label className="sky-label" htmlFor="login-password">Password</label><input id="login-password" className={`sky-input ${authMessage?.type === "error" && (authMessage.text.includes("not correct") || authMessage.text.includes("Password")) ? "is-invalid" : ""}`} type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} maxLength={SKY_LIMITS.password} value={password} onChange={event => { setPassword(event.target.value); if (authMessage?.type === "error") setAuthMessage(null); }} placeholder={mode === "signup" ? "At least 8 characters" : "Your password"} required /></div>
+        {mode !== "reset" && <div><label className="sky-label" htmlFor="login-password">Password</label><input id="login-password" className={`sky-input ${authMessage?.type === "error" && (authMessage.text.includes("not correct") || authMessage.text.includes("Password")) ? "is-invalid" : ""}`} type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} maxLength={SKY_LIMITS.password} value={password} onChange={event => { setPassword(event.target.value); if (authMessage?.type === "error") setAuthMessage(null); }} placeholder={mode === "signup" ? "At least 8 characters" : "Your password"} required /></div>}
         {mode === "signup" && <div><label className="sky-label" htmlFor="confirm-password">Confirm password</label><input id="confirm-password" className="sky-input" type="password" autoComplete="new-password" minLength={8} maxLength={SKY_LIMITS.password} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} placeholder="Repeat your password" required /></div>}
         {betaPhase.isLoading && <small className="sky-field-note">Checking SKY access phase…</small>}
         {betaPhase.isError && <div className="sky-intentional-error" role="alert"><ShieldCheck size={16} /><span>SKY access status could not be checked. Refresh before signing in.</span></div>}
         {betaAccessRequired && <div><label className="sky-label" htmlFor="beta-code">Beta invite code</label><input id="beta-code" className="sky-input" value={betaCode} onChange={event => setBetaCode(event.target.value.toUpperCase())} placeholder="SKY-BETA-XXXXXXXX" autoCapitalize="characters" required /><small className="sky-field-note">Required during beta. Use the same code when you return to log in.</small></div>}
         {mode === "signup" && <fieldset className="sky-legal-consent"><legend>Account eligibility</legend><label className="sky-toggle"><input type="checkbox" checked={ageConfirmed} onChange={event => setAgeConfirmed(event.target.checked)} /> I confirm I am 13 or older.</label><label className="sky-toggle"><input type="checkbox" checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} /> I accept the <a href="/legal/terms">Terms of Service</a> and <a href="/legal/privacy">Privacy Notice</a>.</label><p>These safeguards are prototype controls and not legal advice; the published legal text requires lawyer review.</p></fieldset>}
-        <div className="sky-login-options"><label className="sky-toggle"><input type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} /> Remember my email</label>{mode === "login" && <button className="sky-text-button" type="button" onClick={() => setAuthMessage({ type: "success", text: "For a secure reset, contact the SKY Studio team from your verified account email." })}>Need help?</button>}</div>
-        <button className="sky-primary-btn sky-login-submit" type="submit" disabled={isPending}>{isPending ? <><LoaderCircle className="sky-spin" size={16} /> {betaPhase.isLoading ? "Checking access…" : mode === "signup" ? "Creating account…" : "Signing in…"}</> : <>{mode === "signup" ? "Create account" : "Log in"} <ArrowRight size={15} /></>}</button>
+        <div className="sky-login-options">{mode !== "reset" && <label className="sky-toggle"><input type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} /> Remember my email</label>}{mode === "login" && <button className="sky-text-button" type="button" onClick={() => { setMode("reset"); setAuthMessage(null); }}>Forgot password?</button>}{mode === "reset" && <button className="sky-text-button" type="button" onClick={() => switchMode("login")}>Back to sign in</button>}</div>
+        <button className="sky-primary-btn sky-login-submit" type="submit" disabled={isPending}>{isPending ? <><LoaderCircle className="sky-spin" size={16} /> {betaPhase.isLoading ? "Checking access…" : mode === "signup" ? "Creating account…" : "Signing in…"}</> : <>{mode === "signup" ? "Create account" : mode === "reset" ? (resetToken ? "Set new password" : "Email reset link") : "Log in"} <ArrowRight size={15} /></>}</button>
         {authMessage && <div className={authMessage.type === "success" ? "sky-success-message" : "sky-intentional-error"} role="status">{authMessage.type === "success" ? <CheckCircle2 size={16} /> : <ShieldCheck size={16} />}<span>{authMessage.text}</span></div>}
         {showResend && <button className="sky-resend-link" type="button" onClick={resend} disabled={isPending}>{resendVerification.isPending ? "Sending a fresh link…" : "Resend verification email"}</button>}
       </form>
