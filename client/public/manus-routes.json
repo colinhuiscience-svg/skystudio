@@ -8,6 +8,7 @@
     { "path": "/help", "title": "SKY Studio — Help" },
     { "path": "/about", "title": "SKY Studio — About" },
     { "path": "/testers", "title": "SKY Studio — Beta testers" },
+    { "path": "/status", "title": "SKY Studio — Service status" },
     { "path": "/dashboard", "title": "SKY Studio — Research dashboard" },
     { "path": "/auth", "title": "SKY Studio — Sign in or create an account" },
     { "path": "/verify-email", "title": "SKY Studio — Verify your email" },
