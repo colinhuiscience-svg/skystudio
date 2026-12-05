@@ -30,8 +30,14 @@ async function startServer() {
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   const requestWindows = new Map<string, { count: number; resetAt: number }>();
+  const REQUEST_WINDOW_MAX_KEYS = 10_000;
   app.use("/api", (req, res, next) => {
     const now = Date.now(); const key = `${req.ip}:${req.path}`; const current = requestWindows.get(key);
+    for (const [storedKey, entry] of requestWindows) if (entry.resetAt <= now) requestWindows.delete(storedKey);
+    if (requestWindows.size >= REQUEST_WINDOW_MAX_KEYS && !requestWindows.has(key)) {
+      const oldestKey = requestWindows.keys().next().value;
+      if (oldestKey) requestWindows.delete(oldestKey);
+    }
     if (!current || current.resetAt <= now) requestWindows.set(key, { count: 1, resetAt: now + 60_000 });
     else { current.count += 1; if (current.count > 180) return res.status(429).json({ error: "RATE_LIMITED", retryAfterSeconds: 60 }); }
     next();

@@ -12,10 +12,16 @@ const VERIFICATION_TTL_MS = 1000 * 60 * 60 * 24;
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const AUTH_WINDOW_MS = 15 * 60 * 1000;
 const AUTH_MAX_ATTEMPTS = 12;
+const AUTH_MAX_KEYS = 10_000;
 const authAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function enforceAuthThrottle(key: string) {
   const now = Date.now();
+  for (const [storedKey, entry] of authAttempts) if (entry.resetAt <= now) authAttempts.delete(storedKey);
+  if (authAttempts.size >= AUTH_MAX_KEYS && !authAttempts.has(key)) {
+    const oldestKey = authAttempts.keys().next().value;
+    if (oldestKey) authAttempts.delete(oldestKey);
+  }
   const current = authAttempts.get(key);
   if (!current || current.resetAt <= now) { authAttempts.set(key, { count: 1, resetAt: now + AUTH_WINDOW_MS }); return; }
   current.count += 1;

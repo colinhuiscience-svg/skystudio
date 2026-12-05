@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { articles, articleRevisions, betaFeedback, blockedUsers, coinTransactions, conciergeMessages, emailVerificationTokens, feedback, InsertUser, moderationReports, notifications, paperAnnotations, passwordResetTokens, partnershipRequests, partnerships, productEvents, purchases, researchNotes, savedPapers, stripeEvents, teamConciergeMessages, teamMembers, teams, testerRegistrations, users } from "../drizzle/schema";
+import { articles, articleRevisions, betaFeedback, betaInvites, blockedUsers, coinTransactions, conciergeMessages, emailVerificationTokens, feedback, InsertUser, moderationReports, notifications, paperAnnotations, passwordResetTokens, partnershipRequests, partnerships, productEvents, purchases, researchNotes, savedPapers, stripeEvents, teamConciergeMessages, teamMembers, teams, testerRegistrations, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -112,7 +112,49 @@ export async function listUserArticles(userId: number) { const db = await getDb(
 export async function listArticleRevisions(userId: number, articleId: number) { const db = await getDb(); if (!db) return []; return db.select().from(articleRevisions).where(and(eq(articleRevisions.authorId, userId), eq(articleRevisions.articleId, articleId))).orderBy(desc(articleRevisions.createdAt)).limit(20); }
 export async function exportArticleMarkdown(userId: number, articleId: number) { const db = await getDb(); if (!db) throw new Error("Database is not available"); const row = (await db.select().from(articles).where(and(eq(articles.id, articleId), eq(articles.authorId, userId))).limit(1))[0]; if (!row) throw new Error("ARTICLE_NOT_FOUND"); const tags = parseTags(row.tags); return `# ${row.title}\n\n**Focus:** ${row.focus}\n\n${row.abstract ? `> ${row.abstract}\n\n` : ""}${row.body}\n\n${tags.length ? `\nTags: ${tags.map(tag => `#${tag}`).join(" ")}\n` : ""}`; }
 export async function exportProfile(userId: number) { const [user, articlesOwned, notes, transactions] = await Promise.all([getUserById(userId), listUserArticles(userId), listTransactions(userId), listSavedPapers(userId)]); return { exportedAt: new Date().toISOString(), profile: user ? { id: user.id, name: user.name, email: user.email, focus: user.focus, bio: user.profileBio, planTier: user.planTier, createdAt: user.createdAt } : null, articles: articlesOwned, savedPapers: notes, transactions }; }
-export async function deleteAccount(userId: number) { const db = await getDb(); if (!db) throw new Error("Database is not available"); await db.transaction(async tx => { await tx.delete(teamConciergeMessages).where(eq(teamConciergeMessages.userId, userId)); await tx.delete(teamMembers).where(eq(teamMembers.userId, userId)); await tx.delete(conciergeMessages).where(eq(conciergeMessages.userId, userId)); await tx.delete(paperAnnotations).where(eq(paperAnnotations.userId, userId)); await tx.delete(researchNotes).where(eq(researchNotes.userId, userId)); await tx.delete(savedPapers).where(eq(savedPapers.userId, userId)); await tx.delete(articleRevisions).where(eq(articleRevisions.authorId, userId)); await tx.delete(feedback).where(eq(feedback.authorId, userId)); await tx.delete(moderationReports).where(eq(moderationReports.reporterId, userId)); await tx.delete(blockedUsers).where(or(eq(blockedUsers.blockerId, userId), eq(blockedUsers.blockedId, userId))); await tx.delete(notifications).where(eq(notifications.userId, userId)); await tx.delete(betaFeedback).where(eq(betaFeedback.userId, userId)); await tx.delete(productEvents).where(eq(productEvents.userId, userId)); await tx.delete(coinTransactions).where(eq(coinTransactions.userId, userId)); await tx.delete(purchases).where(eq(purchases.userId, userId)); await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, userId)); await tx.delete(emailVerificationTokens).where(eq(emailVerificationTokens.userId, userId)); await tx.delete(articles).where(eq(articles.authorId, userId)); await tx.delete(users).where(eq(users.id, userId)); }); }
+export async function deleteAccount(userId: number) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  await db.transaction(async tx => {
+    const ownedArticles = await tx.select({ id: articles.id }).from(articles).where(eq(articles.authorId, userId));
+    const ownedArticleIds = ownedArticles.map(row => row.id);
+    const ownedTeams = await tx.select({ id: teams.id, partnershipId: teams.partnershipId }).from(teams).innerJoin(teamMembers, eq(teamMembers.teamId, teams.id)).where(eq(teamMembers.userId, userId));
+    const ownedTeamIds = [...new Set(ownedTeams.map(row => row.id))];
+    const userPartnerships = await tx.select({ id: partnerships.id }).from(partnerships).where(or(eq(partnerships.userAId, userId), eq(partnerships.userBId, userId)));
+    const ownedPartnershipIds = [...new Set([...ownedTeams.map(row => row.partnershipId), ...userPartnerships.map(row => row.id)])];
+    if (ownedArticleIds.length) {
+      await tx.delete(feedback).where(sql`${feedback.articleId} in (${sql.join(ownedArticleIds.map(id => sql`${id}`), sql`, `)})`);
+      await tx.delete(articleRevisions).where(sql`${articleRevisions.articleId} in (${sql.join(ownedArticleIds.map(id => sql`${id}`), sql`, `)})`);
+    }
+    if (ownedTeamIds.length) {
+      await tx.delete(teamConciergeMessages).where(sql`${teamConciergeMessages.teamId} in (${sql.join(ownedTeamIds.map(id => sql`${id}`), sql`, `)})`);
+      await tx.delete(teamMembers).where(sql`${teamMembers.teamId} in (${sql.join(ownedTeamIds.map(id => sql`${id}`), sql`, `)})`);
+      await tx.delete(teams).where(sql`${teams.id} in (${sql.join(ownedTeamIds.map(id => sql`${id}`), sql`, `)})`);
+    }
+    await tx.delete(teamConciergeMessages).where(eq(teamConciergeMessages.userId, userId));
+    await tx.delete(teamMembers).where(eq(teamMembers.userId, userId));
+    if (ownedPartnershipIds.length) await tx.delete(partnerships).where(sql`${partnerships.id} in (${sql.join(ownedPartnershipIds.map(id => sql`${id}`), sql`, `)})`);
+    await tx.delete(partnershipRequests).where(or(eq(partnershipRequests.requesterId, userId), eq(partnershipRequests.recipientId, userId)));
+    await tx.update(betaInvites).set({ usedBy: null, usedAt: null }).where(eq(betaInvites.usedBy, userId));
+    await tx.delete(conciergeMessages).where(eq(conciergeMessages.userId, userId));
+    await tx.delete(paperAnnotations).where(eq(paperAnnotations.userId, userId));
+    await tx.delete(researchNotes).where(eq(researchNotes.userId, userId));
+    await tx.delete(savedPapers).where(eq(savedPapers.userId, userId));
+    await tx.delete(articleRevisions).where(eq(articleRevisions.authorId, userId));
+    await tx.delete(feedback).where(eq(feedback.authorId, userId));
+    await tx.delete(moderationReports).where(eq(moderationReports.reporterId, userId));
+    await tx.delete(blockedUsers).where(or(eq(blockedUsers.blockerId, userId), eq(blockedUsers.blockedId, userId)));
+    await tx.delete(notifications).where(eq(notifications.userId, userId));
+    await tx.delete(betaFeedback).where(eq(betaFeedback.userId, userId));
+    await tx.delete(productEvents).where(eq(productEvents.userId, userId));
+    await tx.delete(coinTransactions).where(eq(coinTransactions.userId, userId));
+    await tx.delete(purchases).where(eq(purchases.userId, userId));
+    await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, userId));
+    await tx.delete(emailVerificationTokens).where(eq(emailVerificationTokens.userId, userId));
+    if (ownedArticleIds.length) await tx.delete(articles).where(sql`${articles.id} in (${sql.join(ownedArticleIds.map(id => sql`${id}`), sql`, `)})`);
+    await tx.delete(testerRegistrations).where(eq(testerRegistrations.userId, userId));
+    await tx.delete(users).where(eq(users.id, userId));
+  });
+}
 
 export async function saveDraft(userId: number, input: { id?: number; title: string; abstract?: string; body: string; focus: string; tags: string[] }) {
   const db = await getDb(); if (!db) throw new Error("Database is not available");
@@ -250,6 +292,16 @@ export async function listPartnershipRequests(userId: number) {
   const db = await getDb(); if (!db) return [];
   const received = await db.select({ request: partnershipRequests, requester: users }).from(partnershipRequests).innerJoin(users, eq(partnershipRequests.requesterId, users.id)).where(and(eq(partnershipRequests.recipientId, userId), eq(partnershipRequests.status, "pending"))).orderBy(desc(partnershipRequests.createdAt));
   return received.map(row => ({ ...row.request, requesterName: row.requester.name || "SKY student" }));
+}
+export async function listSentPartnershipRequests(userId: number) {
+  const db = await getDb(); if (!db) return [];
+  const sent = await db.select({ request: partnershipRequests, recipient: users }).from(partnershipRequests).innerJoin(users, eq(partnershipRequests.recipientId, users.id)).where(and(eq(partnershipRequests.requesterId, userId), eq(partnershipRequests.status, "pending"))).orderBy(desc(partnershipRequests.createdAt));
+  return sent.map(row => ({ ...row.request, recipientName: row.recipient.name || "SKY student" }));
+}
+export async function cancelPartnershipRequest(userId: number, requestId: number) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const result = await db.update(partnershipRequests).set({ status: "rejected", updatedAt: new Date() }).where(and(eq(partnershipRequests.id, requestId), eq(partnershipRequests.requesterId, userId), eq(partnershipRequests.status, "pending")));
+  return { changed: Number(result[0].affectedRows || 0) > 0 };
 }
 export async function acceptPartnership(userId: number, requestId: number) {
   const db = await getDb(); if (!db) throw new Error("Database is not available");
