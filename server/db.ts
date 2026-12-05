@@ -86,25 +86,38 @@ function mapArticle(row: any, feedbackCount = 0) {
   return { id: row.article.id, title: row.article.title, excerpt: row.article.abstract || row.article.body.slice(0, 180), body: row.article.body, focus: row.article.focus, tags: parseTags(row.article.tags), author: row.user?.name || "SKY student", initials: (row.user?.name || "SS").split(" ").map((part: string) => part[0]).join("").slice(0, 2).toUpperCase(), authorId: row.article.authorId, time: row.article.publishedAt || row.article.createdAt, feedback: Number(feedbackCount), score: row.article.status === "published" ? 88 : 0, status: row.article.status };
 }
 
-export async function listPublishedArticles() {
+async function getBlockedUserIds(viewerId?: number) {
+  if (!viewerId) return new Set<number>();
+  const db = await getDb(); if (!db) return new Set<number>();
+  const rows = await db.select({ blockedId: blockedUsers.blockedId }).from(blockedUsers).where(eq(blockedUsers.blockerId, viewerId));
+  return new Set(rows.map(row => row.blockedId));
+}
+
+export async function listPublishedArticles(viewerId?: number) {
   const db = await getDb(); if (!db) return [];
   const rows = await db.select({ article: articles, user: users }).from(articles).innerJoin(users, eq(articles.authorId, users.id)).where(eq(articles.status, "published")).orderBy(desc(articles.publishedAt), desc(articles.createdAt));
-  const counts = await db.select({ articleId: feedback.articleId, count: sql<number>`count(${feedback.id})` }).from(feedback).where(eq(feedback.status, "approved")).groupBy(feedback.articleId);
-  const countMap = new Map(counts.map(item => [item.articleId, Number(item.count)]));
-  const mapped = rows.map(row => mapArticle(row, countMap.get(row.article.id) ?? 0));
+  const blockedIds = await getBlockedUserIds(viewerId);
+  const visibleRows = rows.filter(row => !blockedIds.has(row.article.authorId));
+  const feedbackRows = await db.select({ articleId: feedback.articleId, authorId: feedback.authorId }).from(feedback).where(eq(feedback.status, "approved"));
+  const countMap = new Map<number, number>();
+  for (const item of feedbackRows) if (!blockedIds.has(item.authorId)) countMap.set(item.articleId, (countMap.get(item.articleId) || 0) + 1);
+  const mapped = visibleRows.map(row => mapArticle(row, countMap.get(row.article.id) ?? 0));
   const badgeEntries = await Promise.all([...new Set(mapped.map(item => item.authorId).filter((id): id is number => typeof id === "number"))].map(async id => [id, await getUserBadges(id)] as const));
   const badgesByUser = new Map(badgeEntries);
   return mapped.map(item => ({ ...item, authorBadges: badgesByUser.get(item.authorId || 0) || [] }));
 }
 
-export async function getArticleById(id: number) {
+export async function getArticleById(id: number, viewerId?: number) {
   const db = await getDb(); if (!db) return undefined;
   const rows = await db.select({ article: articles, user: users }).from(articles).innerJoin(users, eq(articles.authorId, users.id)).where(and(eq(articles.id, id), eq(articles.status, "published"))).limit(1);
   if (!rows[0]) return undefined;
+  const blockedIds = await getBlockedUserIds(viewerId);
+  if (blockedIds.has(rows[0].article.authorId)) return undefined;
   const feedbackRows = await db.select({ item: feedback, user: users }).from(feedback).innerJoin(users, eq(feedback.authorId, users.id)).where(and(eq(feedback.articleId, id), eq(feedback.status, "approved"))).orderBy(desc(feedback.createdAt));
+  const visibleFeedbackRows = feedbackRows.filter(row => !blockedIds.has(row.item.authorId));
   const authorBadges = await getUserBadges(rows[0].article.authorId);
-  const feedbackWithBadges = await Promise.all(feedbackRows.map(async row => ({ id: row.item.id, author: row.user.name || "SKY student", authorBadges: await getUserBadges(row.item.authorId), body: row.item.body, aiReason: row.item.aiReason, reward: row.item.rewardAmount })));
-  return { ...mapArticle(rows[0], feedbackRows.length), authorBadges, feedback: feedbackWithBadges };
+  const feedbackWithBadges = await Promise.all(visibleFeedbackRows.map(async row => ({ id: row.item.id, author: row.user.name || "SKY student", authorBadges: await getUserBadges(row.item.authorId), body: row.item.body, aiReason: row.item.aiReason, reward: row.item.rewardAmount })));
+  return { ...mapArticle(rows[0], visibleFeedbackRows.length), authorBadges, feedback: feedbackWithBadges };
 }
 
 export async function listUserDrafts(userId: number) { const db = await getDb(); if (!db) return []; return db.select().from(articles).where(and(eq(articles.authorId, userId), eq(articles.status, "draft"))).orderBy(desc(articles.updatedAt)); }
