@@ -78,3 +78,7 @@ The project contains [mounted browser handoff](qa/beta-2026-12-07/report.json), 
 ![Synthetic UI: uncertain publication can be confirmed with zero coins](/home/ubuntu/skystudio/qa/beta-2026-12-07/publication-uncertain-zero-balance.png)
 
 ![Synthetic UI: an actual no-contact denial hides cached team history](/home/ubuntu/skystudio/qa/beta-2026-12-07/teams-no-contact-cached-history-hidden.png)
+
+## Checkpoint record
+
+Manus confirmed the unpublished implementation checkpoint **c54d1fe16fdae778b23dd6c1730055421385da67** on canonical `origin/main`. The final follow-up checkpoint saves only this completion/status record and preserved QA logs; application code is unchanged from the tested implementation. Use Version history for the latest checkpoint and Preview to inspect it. Auto-publication remained disabled, and no publication was requested.

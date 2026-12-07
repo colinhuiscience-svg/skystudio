@@ -1,0 +1,10 @@
+Reviewed additive migrations 0015–0017 applied.
+[OAuth] Initialized with baseURL: https://api.manus.ai
+{
+  "addedInvites": 10,
+  "totalInvites": 25,
+  "existingConsumedBindingsPreserved": 1,
+  "consumedNow": 1,
+  "researchAndUserRowCountsPreserved": true,
+  "migrationHead": 1796643949358
+}

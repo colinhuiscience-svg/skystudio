@@ -1,0 +1,25 @@
+Preflight: expected head17, three TEXT columns, 25 invite identities; no fixtures or provisioning.
+{
+  "migrationTag": "0018_beta_integrity",
+  "migrationHead": 1796645761993,
+  "storageColumnsWidened": 3,
+  "feedbackHashNullableUnique": true,
+  "allInviteIdentitiesAndConsumedBindingsUnchanged": true,
+  "totalInvites": 25,
+  "consumedInvites": 1,
+  "rowCountsBefore": {
+    "usersCount": 2,
+    "articlesCount": 0,
+    "feedbackCount": 0,
+    "revisionsCount": 0,
+    "notesCount": 1
+  },
+  "rowCountsAfter": {
+    "usersCount": 2,
+    "articlesCount": 0,
+    "feedbackCount": 0,
+    "revisionsCount": 0,
+    "notesCount": 1
+  },
+  "fixturesOrProvisioningRun": false
+}

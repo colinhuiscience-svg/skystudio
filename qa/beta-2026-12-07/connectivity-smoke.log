@@ -1,0 +1,5 @@
+
+> skystudio@1.0.0 load:smoke /home/ubuntu/skystudio
+> node scripts/load-smoke.mjs
+
+{"baseUrl":"http://127.0.0.1:3000","total":200,"concurrency":20,"completed":200,"failures":0,"rateLimited":0,"requestsSent":200,"statuses":{"200":100,"503":100},"elapsedMs":3022,"requestsPerSecond":66,"capacityCertified":false}

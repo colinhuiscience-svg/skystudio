@@ -1,0 +1,40 @@
+PASS both SQL connections require strict truncation errors
+PASS 100000-character ASCII article and revision round-trip through save and publish
+PASS 100000-character multibyte article and revision round-trip through save and publish
+PASS 100000-character four-byte UTF-8 article and revision round-trip through save and publish
+PASS 30000-character ASCII research note round-trip
+PASS 30000-character multibyte research note round-trip
+PASS 30000-character four-byte UTF-8 research note round-trip
+PASS concurrent invite signup binds exactly one email and remains unverified
+PASS verification token cannot be consumed by another account or twice
+PASS password recovery is bound, single-use and invalidates old sessions
+PASS same draft retries create one article and publication charges exactly once
+PASS cross-user revision/save/export cannot access private author work
+PASS concurrent different publications stop at the last coin
+PASS a pending human review earns zero, then approval earns three once
+PASS pending submission retries preserve one item then one human reward
+PASS AI-approved submission retries return the original decision and reward exactly once
+PASS legacy null-hash feedback remains reusable and unique hashes reject a bypass insert
+PASS feedback appeals reopen once and cannot duplicate an earlier reward
+PASS AI reservations cannot run below zero at the last credit
+PASS an old AI reservation cannot refund a changed allowance period
+PASS duplicate payment events and changed-event retries credit one purchase exactly once
+PASS Paper Desk stores underline/highlight separately and rejects another user
+PASS reversible moderation hides from readers without deleting author research
+PASS human focus and feedback decisions notify transactionally and respect preferences/no-contact
+PASS visibility notifications honor opted-out and retired authors without recreating private rows
+PASS partnership retries create one request and one two-person team
+PASS team history uses public projections and all-writer consent
+PASS free partnerships stop at three including pending requests
+PASS exports are uncapped, correctly labeled and contain only own contributions
+PASS optional metrics never persist research content or opted-out events
+PASS blocked users cannot exchange requests, feedback or shared history
+PASS retirement preserves teammate work, publications and consumed invite bindings
+PASS late AI refund cannot resurrect a retired balance
+PASS late retired tokens, blocker and report never recreate private rows
+PASS late paid fulfillment preserves accounting but cannot resurrect identity or entitlements
+{
+  "total": 35,
+  "passed": 35,
+  "failures": []
+}

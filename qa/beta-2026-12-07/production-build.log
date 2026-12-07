@@ -1,0 +1,27 @@
+
+> skystudio@1.0.0 build /home/ubuntu/skystudio
+> vite build && esbuild server/_core/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist
+
+vite v7.3.7 building client environment for production...
+<script src="/api/platform/config.js"> in "/index.html" can't be bundled without type="module" attribute
+transforming...
+✓ 1771 modules transformed.
+rendering chunks...
+computing gzip size...
+../dist/public/api/platform/config.js                0.17 kB
+../dist/public/index.html                            2.24 kB │ gzip:   1.12 kB
+../dist/public/assets/SkyStoryVisual-B1Vl9VGG.css    4.01 kB │ gzip:   1.19 kB
+../dist/public/assets/index-DuiK1RUu.css           227.61 kB │ gzip:  41.06 kB
+../dist/public/assets/SkyStoryVisual-BEWsYvYQ.js    10.22 kB │ gzip:   3.49 kB
+../dist/public/assets/index-L9em_5v9.js            718.94 kB │ gzip: 204.44 kB
+../dist/public/assets/three.module-DECzateg.js     753.31 kB │ gzip: 192.54 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 7.84s
+
+  dist/index.js  215.3kb
+
+⚡ Done in 24ms
