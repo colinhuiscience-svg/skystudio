@@ -1,3 +1,171 @@
+# SKY Studio visual upgrade: creative execution plan
+
+**Status:** Approved on 7 December 2026. The owner subsequently requested the full implementation now, without pausing for a separate v0 review. Keep the final public-deployment confirmation gate. No AI-generated video or feature-review prompts.
+
+## Creative direction: the research room in motion
+
+SKY should feel like a thoughtful student research room, presented with the precision and visual pacing of an editorial product launch. The public site will tell a short visual story through scroll-linked scenes. The studio will use the same visual language with much less motion, so reading, annotating, writing, and responding remain the focus.
+
+This is **Redesign · Preserve**: a substantial visual upgrade that retains the recognizable butler-and-cloud logo, the cloud backdrop, the student-led identity, existing content, all pages, and existing functional contracts. The scroll treatment draws on the *interaction idea* of premium product sites, not a copy of Apple's graphics, wording, or interface.
+
+**Brand essence:** A student-built room for making research questions clearer through peer feedback, source work, and a guide-only AI Concierge.
+
+**Personality:** Curious, composed, capable.
+
+**Voice:** Direct and supportive, with claims limited to what the product actually does. Example: “Make the question clearer. Keep the thinking yours.” Example: “Find evidence. Share work in progress.”
+
+### Creative calibration
+
+- **Business site:** visual variation 6/10; motion 7/10 in the main story, quieter elsewhere; content density 5/10. The homepage earns one signature immersive sequence rather than putting every section in a full-screen animation.
+- **Studio:** visual variation 3/10; motion 2/10; information density 7/10. The workspace is an instrument, not a cinematic slideshow.
+- **Brand fidelity:** 9/10 on both. Real SKY assets and current voice take priority over generic 3D imagery.
+- **Assets:** existing butler-cloud logo, cloud background, user-supplied Colin Hui watermark, and existing interface. Use real, sanitized interface previews only if useful; never invent users, statistics, testimonials, screenshots, or team biographies.
+
+### Design system
+
+- **Colors:** retain SKY's cloud-blue identity and warm paper surfaces. Proposed starting tokens: ink `#182b37`, supporting ink `#334b59`, soft paper `#eaf1ef`, deep night `#13242b`, light night text `#e6eeed`, and existing restrained gold for plan/beta signals. The listed primary text pairs have been calculated above 8:1 on their paired solid surfaces; actual contrast, including on photographs and in every UI state, will be checked during the build. Avoid pure-white page backgrounds, harsh gradients, rainbow color, neon, purple-and-black styling, and decorative shadows.
+- **Typography:** retain the existing Google Fonts pairing, Newsreader for display and IBM Plex Sans for body and controls, with IBM Plex Mono reserved for compact metadata. This avoids the previously rejected Inter, Geist, and Space Grotesk look. Tune optical size, tracking, line height, and responsive sizes rather than introduce several new fonts. Provide local/system fallbacks and review whether self-hosting the appropriately licensed fonts is worthwhile for privacy and reliability.
+- **Spacing and layout:** use a consistent 4px base scale with stronger 8px groupings. Public pages use asymmetrical editorial alignment and readable line lengths. Studio pages use a stable left navigation and predictable content rails, compact but comfortable reading sizes, clear section dividers, and minimal corner radii. Avoid three identical feature cards, bento grids, fake testimonials, radial orbs, dot grids, and unnecessary ornament.
+- **Components:** define reusable, accessible atoms for buttons, fields, dividers, tabs, indicators, and typography; assemble them into navigation, forms, research lists, editor panels, and public sections. This applies the requested UI-design skill's atomic-design approach without generating a mockup or submitting a prompt while the design is under review.
+- **Iconography:** use a consistent, restrained functional icon vocabulary. Replace decorative or inconsistent icons as appropriate, without removing functional cloud/plan/badge identity or changing controls. Avoid emoji as decoration, sparkle effects, animated arrows, and hover-driven card movement.
+- **Accessibility:** text is real HTML, not embedded in the WebGL scene. Preserve heading structure, screen-reader labels, error messages, visible focus, keyboard access, input semantics, and readable dark/light states. Target at least WCAG 2.2 AA contrast: 4.5:1 for normal text and 3:1 for large text and essential non-text controls.
+
+## Business site: the scroll story
+
+### Homepage storyboard
+
+The existing homepage content remains in its current order and its links continue to work. A single bounded, sticky chapter creates the impression of a scene held in place while scrolling reveals new ideas. The page still scrolls normally; it never captures the wheel or traps the visitor.
+
+1. **Arrival:** The existing SKY logo and small beta indicator sit above an editorial introduction. The main line, “Make the question clearer. Keep the thinking yours,” stays readable immediately. The cloud photograph remains a soft backdrop, with a stable contrast layer behind copy.
+2. **A question becomes research:** The scene introduces a restrained paper-like 3D plane and source markers, rendered as an abstract research diagram. A text layer explains publishing work in progress. This is a conceptual visualization, not a fake screenshot.
+3. **Evidence and feedback:** As the same scene responds to scroll, the planes separate into evidence, draft, and feedback layers. Existing Paper Desk and peer-feedback explanations become visible beside it. One small motion establishes the relationship; the copy remains selectable HTML.
+4. **Concierge and collaboration:** The scene shifts to an organized sequence showing the guide-only Concierge and partnership workflow. The actual product claims, plan limitations, AI disclosures, and links remain unchanged. The user may skip the sequence and reach navigation or the next content directly.
+5. **Return to the page:** The sticky scene ends, and the existing feature rows, research-loop information, and account entry points continue in ordinary document flow. No repeated full-screen pinning or long waiting period.
+
+The suggested composition is an art-direction proposal, not new product functionality. Motion progresses in either direction with the user's natural scroll and stops immediately when scrolling stops. At small screen sizes the layout simplifies to a shorter, stacked narrative instead of squeezing desktop geometry into the viewport.
+
+### Other public pages
+
+- **Features:** turn the existing capability rows into a clear editorial sequence, using alignment, typography, and restrained linework rather than a card grid.
+- **Pricing:** improve side-by-side or stacked comparison of Wisp, Nebula, and Supernova; keep all prices in USD, existing allowances, descriptions, and sign-in links exactly as currently implemented.
+- **Updates:** give the existing V-numbered changelog a legible timeline; preserve the entries and their version labels.
+- **Events:** refine the Digital conference hall layout. Preserve the exact beta Luma RSVP URL and its safe external-link behavior; Cornucopia remains unscheduled and its RSVP disabled.
+- **Help:** strengthen question hierarchy and animate accordion state changes only where appropriate. Preserve FAQ content and keyboard behavior.
+- **About:** retain four clearly labeled team-photo placeholders and their existing placeholder descriptions until real team details and permissions are provided.
+- **Beta registry:** make eligibility, account requirements, form fields, consent, loading, success, and error states clear without changing verification or invite rules.
+- **Status, legal, authentication, verification, payment admin, owner, and 404:** apply the same color, typography, spacing, and control system without changing access restrictions, forms, policy text, or operational behavior.
+
+## Studio: a calmer, more capable-looking workspace
+
+The existing dashboard uses one `/dashboard` route with state-driven sections. The redesign will preserve that structure and the behavior of selected articles, draft state, dialogs, and navigation.
+
+- **Shared shell:** refine the sidebar, topbar, mobile navigation, beta marker, coin and AI-credit balances, theme control, notification access, focus indicators, and Colin Hui watermark. Keep navigation positions predictable.
+- **Research feed and article detail:** improve title, author, metadata, comment, and feedback hierarchy with clear dividers and readable line lengths. Preserve publication, filtering, feedback, badges, author links, and moderation states.
+- **Writing and library:** strengthen the editor's spacing, status indicators, inputs, draft list, and save/publish affordances. Do not alter autosave timing, publishing costs, validation, or stored content.
+- **Paper Desk:** give the source list, reader, selection/annotation tools, notes, and tutor clear visual roles. Retain article search, PDF/source behavior, highlight and underline selection, yellow marks, annotation deletion, citations, read-aloud, and accessibility. Do not animate text or disrupt active selections.
+- **Concierge:** make the conversation, credit balance, consent, loading, error, and unavailable states easy to scan. Preserve the Qwen-only provider, existing credit accounting, and guide-only behavior. No changes to AI prompts, model, or provider are part of this plan.
+- **Partnerships and teams:** polish requests, team membership, shared research and shared Concierge states without changing existing plan limits or permissions.
+- **Plans, shop, and profile:** improve comparison, USD price visibility, donation and checkout clarity, profile forms, badges, and Supernova customization while retaining existing plan entitlements and server-side authorization.
+- **Onboarding and overlays:** align the welcome guide, focus setup, dialogs, toast messages, network banner, empty states, and errors with the same visual system. Preserve their content and behavior, and add no extra blocking startup sequence.
+
+## Motion and technology
+
+### Three.js and WebGL
+
+Use [Three.js][1] for one lightweight, procedural 3D scene in the public homepage's story. It is not currently a top-level dependency, so it would be added only after approval. The 3D scene is decorative and explanatory: it will not replace real buttons, text, inputs, charts, or reading surfaces. Use an intentionally limited number of meshes, simple lighting, and no heavy post-processing or constant particle effects. The current Three.js renderer uses WebGL 2, so a no-WebGL static composition is required. [2]
+
+Load the 3D module only where needed. Render on demand while its section is visible, pause when the page is hidden, cap device pixel ratio, respond to resizing, and handle a lost WebGL context. Clean up animation frames, observers, listeners, GPU geometries, materials, and renderer on unmount. Avoid updating React state on every frame.
+
+### Scroll choreography
+
+Use normal document scrolling, a bounded CSS `position: sticky` region, Intersection Observer for activation, and `requestAnimationFrame` to coordinate scene updates with painting. Use CSS scroll timelines when supported, with a browser-compatible fallback. [3] [4] The result should feel like a sequence is revealed in place without actual scroll hijacking. Users can reverse or jump through the page, use keyboard navigation, zoom, and move to the footer normally. With JavaScript or 3D disabled, all important content remains available as normal HTML.
+
+### Interface motion
+
+Use CSS transitions for normal controls and WebGL only where spatial visuals actually help. UI transitions use a restrained ease-out curve and approximately 150–250ms durations. Press feedback can use the existing `scale(0.97)` and 150ms guideline. Popovers originate at their trigger; fast repeated or keyboard-initiated operations are instant or nearly instant. Avoid `transition: all`, animate transforms and opacity rather than layout properties where feasible, and keep rapid state changes interruptible. No hover-based lifting, fake loading skeletons, or needless page-wide motion.
+
+Honor `prefers-reduced-motion`: present all information in normal flow, remove pinned movement and large transformations, and use a static scene. [5] Motion never controls access to content or changes behavior. Avoid strobing or high-frequency animation.
+
+### Web Audio API
+
+If included after approval, audio is a small optional enhancement, not background music. Default is silent. A clearly labeled user-controlled sound setting can enable a quiet, brief interaction cue after an explicit gesture; mute remains available and the app works identically when sound is unavailable. Never autoplay or use audio as the only feedback. [6]
+
+### Framework versions and open-source choices
+
+The checked-out project actually uses **React 19.2.1, Vite 7.3.7, and TypeScript 5.9.3**, not React 18/Vite 5. The recommended low-risk plan is to retain those existing versions and add Three.js, rather than downgrade a working application solely to match the version numbers in the request. Downgrading would require a separate compatibility and dependency review, a lockfile change, and full regression testing. Your approval should explicitly choose whether to retain the current versions or require the downgrade.
+
+The project already includes Framer Motion, but the proposed scene can use Three.js and native browser primitives without adding another scroll-animation library. React Three Fiber is optional for a larger scene; for one controlled canvas, vanilla Three.js keeps the integration smaller and avoids introducing another React-renderer compatibility constraint. [1] [7]
+
+## Preservation and safety boundaries
+
+The redesign will preserve page routes and labels; form fields and validation; public links; existing legal text; persistent theme and welcome-guide preferences; authentication and verification flows; tRPC contracts; user-generated content; credits, coins, access limits and entitlements; Stripe configuration; and owner/admin protections. No feature under review will be added or prompted into existence. No backend redesign, database migration, AI-provider switch, or new marketing claims is part of the visual pass.
+
+The preview and published application may share a database. Tests must not delete real content, change real entitlements, switch the release phase, send unapproved email, trigger real charges, or alter existing user accounts. Use disposable test data and a genuinely isolated staging database where available. If isolation or external credentials are unavailable, report which end-to-end checks were not completed rather than guessing.
+
+One important source-control issue requires resolution before any future public repository update: the tracked `server/beta.ts` currently contains the beta invite-code list in source before hashing the entries for the database. Determine whether any existing repository copy is public. Move code provisioning to a secure server-side mechanism and rotate affected unused codes only with the owner's approval, because doing so could affect testers. Do not display or commit codes, tokens, passwords, or `.env` files. A source cleanup alone does not remove values already present in Git history. This security repair is separate from the visual redesign and requires an agreed migration and distribution plan.
+
+## Deployment choice: GitHub Pages and functional testing
+
+**GitHub Pages is not a suitable default for the full requested SKY beta.** GitHub says Pages is not allowed as free hosting for an online business or a site primarily providing commercial SaaS, and says Pages sites should not be used for sensitive transactions such as sending passwords. [8] GitHub Pages also serves static files; it cannot run SKY's Express backend, Qwen service, database, email service, or payment webhooks. [9] A separate backend does not by itself resolve GitHub's usage-policy concern. Pages sites are publicly accessible, not a private, link-only beta. [9]
+
+The existing repository does contain a Vite static build, but it has no checked-in Pages workflow or complete configuration for Pages in the current checkout. The existing app also assumes root-relative routes and assets, and its platform-hosted cloud image is not in `client/public`. A project Pages URL under a repository subpath would require base-aware assets and navigation plus a deliberate direct-link/refresh strategy. A custom `404.html` recovery is not the same as a server-side rewrite. Verification links, auth sessions, Stripe returns, readiness requests, and storage would each need separate handling. Cross-origin cookies may also be blocked despite correct CORS. [10] [11]
+
+**Recommended:** use the existing Manus-backed environment for the complete authenticated beta after testing, so frontend, API, and database can remain together. Keep GitHub as the source repository only after a visibility and secrets review. The current published version and the new preview must be treated as separate states. No existing live version will be replaced during design work.
+
+**Alternative if GitHub Pages is essential:** first confirm the intended use with GitHub's policy; only then consider a separately scoped, public, non-sensitive static visual demonstration. It would not be the complete functional app and must not collect passwords or payment details. Any actual backend integration needs a suitable separate host, security design, and explicit approval. This alternative would be a distinct test artifact, not a substitute for preserving the full app.
+
+Qwen remains a separate known blocker: the last preview readiness check reported no explicitly configured Qwen endpoint/model. The visual upgrade will not make Concierge, focus validation, or tutoring operational by itself. Email and Stripe must likewise be verified with their actual providers before claiming that those flows work. See the existing beta setup guide for the owner-controlled provider steps.
+
+## Execution stages after approval
+
+1. **Baseline and protected contracts:** confirm the target hosting choice and framework versions, inspect current git/remote state without overwriting work, inventory routes and behavior, and capture a baseline. Establish semantic light/dark tokens, font sizing, logo/asset handling, and accessibility fixes that do not change product behavior.
+2. **Representative v0 for your review:** build a viewable preview of the homepage's core visual direction and one representative studio surface, preferably the Paper Desk or dashboard shell. Show the proposed scroll behavior and static/reduced-motion fallback without changing the rest of the product. Continue through the remaining surfaces now, as explicitly requested after approval.
+3. **Complete the visual pass:** extend the approved system across all public pages, studio sections, and utility screens. Add the Three.js scene and restrained motion. Keep styles and new components modular and scoped. Preserve existing handlers, contracts, data, copy, and user-facing states.
+4. **Review and test before release:** perform a read-only code and motion review; run TypeScript, unit tests, production build, existing migration checks, and applicable non-destructive integration tests. Verify keyboard and focus, color contrast in both themes, reduced motion, WebGL failure, native scroll behavior, asset loading, and all major journeys on desktop, tablet, and mobile. Inspect at 375px, 768px, 1280px, and 1920px, plus browser zoom and long content. Validate the built site with actual rendered preview checks when authorized; report browser/device or provider gaps.
+5. **Performance and handoff:** compare measured pre/post bundle size and actual page performance on representative devices. Targets, not promises: LCP at or below 2.5 seconds, INP at or below 200ms, CLS at or below 0.1 under representative conditions; aim to limit the added 3D chunk to roughly 200 KiB compressed and reduce effects if these targets cannot be met. These are frontend experience targets, not proof that the backend can handle thousands of simultaneous users.
+6. **Checkpoint, then explicit release decision:** save a recoverable project checkpoint after checks pass and show you the outcome. Do not immediately publish or push an automatically deploying branch. Ask for your final go-ahead before updating any public test deployment. Use the hosting option you approve and report the actual URL only after deployment succeeds.
+
+## Project structure
+
+- `client/src/pages/BusinessSite.tsx`: retain public pages and content; compose the approved story sections and shared shell.
+- `client/src/pages/Home.tsx`, `ResearchDesk.tsx`, and `Teams.tsx`: retain existing studio behavior; extract reusable presentation components only when contracts stay stable.
+- `client/src/pages/Auth.tsx`, `VerifyEmail.tsx`, `Legal.tsx`, `Status.tsx`, `OwnerDashboard.tsx`, `AdminPayments.tsx`, and `NotFound.tsx`: visual consistency without changing route or permission logic.
+- `client/src/components/`: shared accessible controls, homepage scene boundary, and motion hooks in small separate modules.
+- `client/src/index.css` and focused stylesheets: semantic design tokens, light/dark roles, responsive layout, reduced-motion rules, and scoped component styles. Consolidate overlapping CSS carefully instead of replacing the entire file at once.
+- `client/public/`: retain the actual logo and creator watermark; validate that the existing platform-hosted cloud background resolves in the chosen deployment, with a solid fallback.
+- `vite.config.ts`, deployment configuration, and CI: change only as required by the approved host; keep secrets and server-only values out of browser artifacts.
+- Existing server and database modules: preserve their behavior; any security or deployment changes beyond presentation are surfaced separately for approval.
+
+## Approval decisions
+
+1. **Visual direction:** approve “research room in motion” and the staged homepage/studio rollout, or describe what to change.
+2. **Framework versions:** retain React 19/Vite 7 as recommended, or explicitly require React 18/Vite 5 and accept the extra migration risk.
+3. **Testing host:** approve the existing Manus-backed environment for the complete functional beta, or request a separate GitHub Pages visual-only option subject to GitHub's policy and the limitations above.
+4. **Audio:** accept an optional, off-by-default sound control, or omit sound entirely.
+
+The owner has approved this plan and requested the complete build now. Public release remains a separate decision after tests.
+
+## References
+
+[1]: https://github.com/mrdoob/three.js "Three.js open-source project"
+[2]: https://threejs.org/docs/pages/WebGLRenderer.html "Three.js WebGLRenderer documentation"
+[3]: https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Scroll-driven_animations "MDN scroll-driven animations"
+[4]: https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API "MDN Intersection Observer API"
+[5]: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion "MDN prefers-reduced-motion"
+[6]: https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay "MDN autoplay guide for media and Web Audio APIs"
+[7]: https://r3f.docs.pmnd.rs/getting-started/installation "React Three Fiber installation and React version pairing"
+[8]: https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits "GitHub Pages usage limits and restrictions"
+[9]: https://docs.github.com/articles/creating-project-pages-manually "GitHub Pages creation, static hosting, and visibility"
+[10]: https://vite.dev/guide/build "Vite production build and public base path"
+[11]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS "MDN cross-origin requests and credentialed cookies"
+
+
+---
+
+# Archived project planning history
+
+The following is historical project context. Where it conflicts with the approved plan above or the current source, the approved plan and current source control. In particular, SKY remains Qwen-only.
+
 ## Pass 3 implementation decisions
 
 Replace the prototype-only Manus OAuth login surface with application-owned email/password authentication. Signup creates a user record with a scrypt password hash, a short-lived hashed verification token, and the initial 10-coin balance; Resend sends the verification link. Login checks the password and verified timestamp, then signs the existing `webdev_app_session` cookie with the project JWT secret so Preview and the current protected tRPC procedures continue to work. Add a dedicated `/verify-email` route that consumes the token and returns the user to login. Passwords are never logged, returned to the browser, or persisted outside the hash.

@@ -8,6 +8,10 @@ import App from "./App";
 import { startLogin } from "./const";
 import { clearPreviewSessionToken, listenForLogout } from "./lib/authSession";
 import "./index.css";
+import "./styles/sky-foundation.css";
+import "./styles/business-upgrade.css";
+import "./styles/studio-upgrade.css";
+import "./styles/utility-upgrade.css";
 
 const queryClient = new QueryClient();
 

@@ -1,0 +1,50 @@
+/* SKY Studio: shared design foundations. Page-specific treatments are scoped
+   in the business, studio and utility layers. */
+:root {
+  --sky-ink-primary: #182b37;
+  --sky-ink-secondary: #334b59;
+  --sky-paper-surface: #eaf1ef;
+  --sky-night-surface: #13242b;
+  --sky-night-ink: #e6eeed;
+  --sky-accent-blue: #5f9fba;
+  --sky-accent-gold: #c99a3d;
+  --sky-border-soft: rgba(31, 63, 74, .2);
+  --sky-space-1: .25rem;
+  --sky-space-2: .5rem;
+  --sky-space-3: .75rem;
+  --sky-space-4: 1rem;
+  --sky-space-6: 1.5rem;
+  --sky-space-8: 2rem;
+  --sky-ease-out: cubic-bezier(.23, 1, .32, 1);
+  --sky-ease-in-out: cubic-bezier(.77, 0, .175, 1);
+  --sky-radius-control: 5px;
+  --sky-radius-surface: 8px;
+}
+
+html { scroll-behavior: auto; }
+body { text-rendering: optimizeLegibility; }
+:where(button, a, input, textarea, select, summary):focus-visible {
+  outline: 3px solid #28738e;
+  outline-offset: 3px;
+}
+html.dark :where(button, a, input, textarea, select, summary):focus-visible {
+  outline-color: #8ed0e1;
+}
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+/* The public footer already contains the credit; elsewhere keep it in normal
+   document flow so it never obscures reading, forms, or navigation. */
+#root > .sky-creator-watermark {
+  position: static;
+  display: flex;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 12px 16px 12px auto;
+}
+#root > .site-shell ~ .sky-creator-watermark { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}

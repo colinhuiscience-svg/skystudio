@@ -453,7 +453,7 @@ button:disabled { cursor: not-allowed; opacity: .62; }
 
 
 /* Shared atmospheric background */
-:root { --sky-clouds: url('/manus-storage/async-images/M6vLFQiEu3WFGOIxxsQmJ7/image-1.webp'); }
+:root { --sky-clouds: url('/sky-clouds.webp'); }
 html { background: #cfe5ef var(--sky-clouds) center / cover fixed no-repeat; }
 body { background: linear-gradient(rgba(238,247,249,.24), rgba(238,247,249,.24)), var(--sky-clouds) center / cover fixed no-repeat; }
 .sky-loading-screen { background: linear-gradient(rgba(248,252,253,.58), rgba(248,252,253,.58)), var(--sky-clouds) center / cover fixed no-repeat; }
@@ -530,7 +530,7 @@ body { background: linear-gradient(rgba(238,247,249,.24), rgba(238,247,249,.24))
 @media (max-width: 520px) { .sky-guide-card .sky-modal-actions { align-items: stretch; flex-direction: column; } .sky-guide-nav { justify-content: space-between; } }
 
 /* Integrated SKY business site */
-.site-shell { min-height: 100vh; color: var(--ink); background: linear-gradient(180deg, rgba(247,245,239,.72), rgba(247,245,239,.93)), url('/manus-storage/async-images/M6vLFQiEu3WFGOIxxsQmJ7/image-1.webp') center/cover fixed; }
+.site-shell { min-height: 100vh; color: var(--ink); background: linear-gradient(180deg, rgba(247,245,239,.72), rgba(247,245,239,.93)), var(--sky-clouds) center/cover fixed; }
 .site-header { height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 0 clamp(18px, 4vw, 64px); border-bottom: 1px solid rgba(199,209,207,.82); background: rgba(247,245,239,.78); backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 20; }
 .site-logo { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; flex: none; }
 .site-logo img { width: 48px; height: 43px; object-fit: cover; object-position: center 46%; border-radius: 8px; }

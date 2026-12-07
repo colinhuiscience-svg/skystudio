@@ -1,7 +1,19 @@
 import { ArrowRight, CalendarDays, Check, ChevronDown, Cloud, HelpCircle, Layers3, LockKeyhole, Menu, Rocket, Sparkles, Users, X } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { Component, FormEvent, lazy, ReactNode, Suspense, useState } from "react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
+
+const SkyStoryVisual = lazy(() => import("@/components/SkyStoryVisual"));
+
+function StoryFallback() {
+  return <div className="site-story-fallback" aria-hidden="true"><span /><span /><span /></div>;
+}
+
+class StoryErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? <StoryFallback /> : this.props.children; }
+}
 
 type Page = "home" | "features" | "pricing" | "updates" | "events" | "help" | "about" | "testers";
 
@@ -44,7 +56,44 @@ function PublicFooter() { return <footer className="site-footer"><div><Link clas
 
 function PageIntro({ eyebrow, title, body }: { eyebrow: string; title: string; body: string }) { return <section className="site-page-intro"><div className="site-eyebrow">{eyebrow}</div><h1>{title}</h1><p>{body}</p></section>; }
 
-  function HomePage() { return <><section className="site-hero"><div className="site-hero-copy"><div className="site-eyebrow">Built by students, for students</div><h1>Make the question clearer. Keep the thinking yours.</h1><p>SKY Studio is a student-built research room for publishing work in progress, getting useful peer feedback, finding primary literature, and taking the next test seriously.</p><div className="site-hero-actions"><Link className="site-primary-button" href="/auth">Create your workspace <ArrowRight size={15} /></Link><Link className="site-secondary-button" href="/features">See how SKY works</Link></div><div className="site-proof-row"><span>By students, for students</span><span>Guide-only AI</span><span>Student-first plans</span></div></div><div className="site-hero-panel"><div className="site-panel-label">The student research loop</div><div className="site-loop"><div><span>01</span><strong>Bring the observation</strong><small>One honest question is enough.</small></div><ArrowRight size={17} /><div><span>02</span><strong>Make it testable</strong><small>Use feedback and literature.</small></div><ArrowRight size={17} /><div><span>03</span><strong>Run the next test</strong><small>Return with what changed.</small></div></div><div className="site-panel-foot"><Cloud size={16} /> Your work stays yours. Your peers help it move.</div></div></section><section className="site-strip"><span>Built by students before the formal lab</span><span>Articles · papers · teams · feedback</span><Link href="/testers">Join the beta registry <ArrowRight size={13} /></Link></section><section className="site-feature-stack site-home-feature-sequence">{featureGroups.map(({ icon: Icon, ...feature }, index) => <article className="site-feature-row" key={feature.eyebrow}><div className="site-feature-index">0{index + 1}</div><Icon size={25} /><div><div className="site-eyebrow">{feature.eyebrow}</div><h2>{feature.title}</h2><p>{feature.body}</p></div><ul>{feature.items.map(item => <li key={item}>{item}</li>)}</ul></article>)}</section><section className="site-split-callout"><div><div className="site-eyebrow">One product, two rooms</div><h2>Public enough to find your people. Focused enough to do the work.</h2></div><div><p>The business site explains the product and gives the community a front door. Sign in once and the same account takes you into the SKY research dashboard.</p><Link className="site-text-link" href="/dashboard">Open the dashboard <ArrowRight size={14} /></Link></div></section></>; }
+function HomePage() {
+  return <>
+    <section className="site-hero">
+      <div className="site-hero-copy">
+        <div className="site-eyebrow">Built by students, for students</div>
+        <h1>Make the question clearer. Keep the thinking yours.</h1>
+        <p>SKY Studio is a student-built research room for publishing work in progress, getting useful peer feedback, finding primary literature, and taking the next test seriously.</p>
+        <div className="site-hero-actions"><Link className="site-primary-button" href="/auth">Create your workspace <ArrowRight size={15} /></Link><Link className="site-secondary-button" href="/features">See how SKY works</Link></div>
+        <div className="site-proof-row"><span>By students, for students</span><span>Guide-only AI</span><span>Student-first plans</span></div>
+      </div>
+      <div className="site-hero-panel">
+        <div className="site-panel-label">The student research loop</div>
+        <div className="site-loop">
+          <div><span>01</span><strong>Bring the observation</strong><small>One honest question is enough.</small></div><ArrowRight size={17} />
+          <div><span>02</span><strong>Make it testable</strong><small>Use feedback and literature.</small></div><ArrowRight size={17} />
+          <div><span>03</span><strong>Run the next test</strong><small>Return with what changed.</small></div>
+        </div>
+        <div className="site-panel-foot"><Cloud size={16} /> Your work stays yours. Your peers help it move.</div>
+      </div>
+    </section>
+    <section className="site-strip"><span>Built by students before the formal lab</span><span>Articles · papers · teams · feedback</span><Link href="/testers">Join the beta registry <ArrowRight size={13} /></Link></section>
+    <section className="site-story-chapter" data-sky-story aria-label="SKY feature sequence">
+      <div className="site-story-visual">
+        <StoryErrorBoundary><Suspense fallback={<StoryFallback />}>
+          <SkyStoryVisual />
+        </Suspense></StoryErrorBoundary>
+      </div>
+      <div className="site-feature-stack site-home-feature-sequence">
+        {featureGroups.map(({ icon: Icon, ...feature }, index) => <article className="site-feature-row" key={feature.eyebrow}>
+          <div className="site-feature-index">0{index + 1}</div><Icon size={25} />
+          <div><div className="site-eyebrow">{feature.eyebrow}</div><h2>{feature.title}</h2><p>{feature.body}</p></div>
+          <ul>{feature.items.map(item => <li key={item}>{item}</li>)}</ul>
+        </article>)}
+      </div>
+    </section>
+    <section className="site-split-callout"><div><div className="site-eyebrow">One product, two rooms</div><h2>Public enough to find your people. Focused enough to do the work.</h2></div><div><p>The business site explains the product and gives the community a front door. Sign in once and the same account takes you into the SKY research dashboard.</p><Link className="site-text-link" href="/dashboard">Open the dashboard <ArrowRight size={14} /></Link></div></section>
+  </>;
+}
 
 function FeaturesPage() { return <><PageIntro eyebrow="The product / no mystery" title="A small research system around your next useful move." body="SKY Studio is not a social feed with a research skin. Each surface has a job: clarify, find evidence, publish, respond, or collaborate." /><section className="site-feature-stack">{featureGroups.map(({ icon: Icon, ...feature }, index) => <article className="site-feature-row" key={feature.eyebrow}><div className="site-feature-index">0{index + 1}</div><Icon size={25} /><div><div className="site-eyebrow">{feature.eyebrow}</div><h2>{feature.title}</h2><p>{feature.body}</p></div><ul>{feature.items.map(item => <li key={item}><Check size={14} />{item}</li>)}</ul></article>)}</section><section className="site-plan-note"><div className="site-eyebrow">Cloud access</div><h2>More runway, not more noise.</h2><p>Wisp adds publishing runway and a cloud marker. Nebula adds 100 monthly AI credits. Supernova adds 300 AI credits, profile decoration affordances, founder-DM requests, and beta access.</p><Link className="site-text-link" href="/auth">See the studio plans after sign-in <ArrowRight size={14} /></Link></section></>; }
 

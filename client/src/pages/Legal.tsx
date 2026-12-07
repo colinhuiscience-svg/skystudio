@@ -13,5 +13,5 @@ const sections: Record<string, { title: string; eyebrow: string; body: string[] 
 
 export default function Legal({ section = "terms" }: { section?: string }) {
   const page = sections[section] || sections.terms;
-  return <main className="legal-page"><div className="legal-shell"><Link href="/" className="sky-back">← Back to SKY Studio</Link><div className="sky-eyebrow">{page.eyebrow}</div><h1 className="sky-view-title">{page.title}</h1>{page.body.map((paragraph, index) => <p className="legal-paragraph" key={index}>{paragraph}</p>)}<div className="legal-nav">{Object.entries(sections).map(([key, value]) => <Link key={key} href={`/legal/${key}`} className={key === section ? "active" : ""}>{value.title}</Link>)}</div></div></main>;
+  return <main className="utility-screen utility-legal legal-page"><div className="legal-shell"><Link href="/" className="sky-back">← Back to SKY Studio</Link><div className="sky-eyebrow">{page.eyebrow}</div><h1 className="sky-view-title">{page.title}</h1>{page.body.map((paragraph, index) => <p className="legal-paragraph" key={index}>{paragraph}</p>)}<div className="legal-nav">{Object.entries(sections).map(([key, value]) => <Link key={key} href={`/legal/${key}`} className={key === section ? "active" : ""}>{value.title}</Link>)}</div></div></main>;
 }

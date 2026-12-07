@@ -14,7 +14,7 @@ export default function Status() {
       .finally(() => setLoading(false));
   }, []);
   const checks = data?.checks || {};
-  return <main className="legal-page"><div className="legal-shell">
+  return <main className="utility-screen utility-status legal-page"><div className="legal-shell">
     <Link href="/" className="sky-back">← Back to SKY Studio</Link>
     <div className="sky-eyebrow">Operations / public status</div>
     <h1 className="sky-view-title">Current service status.</h1>

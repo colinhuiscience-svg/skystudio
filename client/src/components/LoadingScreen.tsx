@@ -7,7 +7,7 @@ export default function LoadingScreen({ onComplete }: { onComplete: () => void }
     const completeTimer = window.setTimeout(onComplete, 2050);
     return () => { window.clearTimeout(finishTimer); window.clearTimeout(completeTimer); };
   }, [onComplete]);
-  return <main className={`sky-loading-screen ${finishing ? "is-finishing" : ""}`} aria-label="Loading SKY Studio" aria-busy="true">
+  return <main className={`sky-loading-screen utility-loading ${finishing ? "is-finishing" : ""}`} aria-label="Loading SKY Studio" aria-busy="true">
     <div className="sky-loading-atmosphere" aria-hidden="true" />
     <div className="sky-loading-stage" aria-hidden="true">
       <img className="sky-loading-logo" src="/sky-butler-logo.png" alt="" />

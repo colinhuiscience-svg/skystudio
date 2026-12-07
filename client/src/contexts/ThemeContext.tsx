@@ -40,6 +40,7 @@ export function ThemeProvider({
 
   useEffect(() => {
     const root = document.documentElement;
+    root.classList.add("theme-switching");
     if (theme === "dark") {
       root.classList.add("dark");
     } else {
@@ -49,6 +50,15 @@ export function ThemeProvider({
     if (switchable) {
       storeTheme(theme);
     }
+    let secondFrame = 0;
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => root.classList.remove("theme-switching"));
+    });
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(secondFrame);
+      root.classList.remove("theme-switching");
+    };
   }, [theme, switchable]);
 
   const toggleTheme = switchable

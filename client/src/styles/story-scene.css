@@ -1,0 +1,272 @@
+/* The canvas is an enhancement of this self-contained paper illustration. */
+.sky-story-visual {
+  width: 100%;
+  min-width: 0;
+  color: #243d48;
+}
+
+.sky-story-visual__frame {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: clamp(300px, 41vw, 560px);
+  max-height: 62vh;
+  overflow: hidden;
+  border: 1px solid #b8ccce;
+  background: #dfeaea;
+}
+
+.sky-story-visual__fallback,
+.sky-story-visual__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.sky-story-visual__canvas {
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sky-story-visual[data-scene-ready="true"] .sky-story-visual__canvas {
+  opacity: 1;
+}
+
+.sky-story-visual[data-scene-ready="true"] .sky-story-visual__fallback {
+  visibility: hidden;
+}
+
+.sky-story-visual__fallback {
+  overflow: hidden;
+}
+
+.sky-story-visual__sheet {
+  position: absolute;
+  border: 1px solid #9fb5b7;
+}
+
+.sky-story-visual__sheet i,
+.sky-story-visual__sheet b {
+  position: absolute;
+  display: block;
+  height: 1px;
+  background: #a7babd;
+}
+
+.sky-story-visual__sheet--evidence {
+  top: 17%;
+  left: 48%;
+  width: 38%;
+  height: 55%;
+  background: #b7d2d9;
+  transform: rotate(9deg);
+}
+
+.sky-story-visual__sheet--evidence i {
+  left: 18%;
+  width: 59%;
+  background: #789ba4;
+}
+.sky-story-visual__sheet--evidence i:nth-child(1) {
+  top: 25%;
+  width: 26%;
+  height: 2px;
+}
+.sky-story-visual__sheet--evidence i:nth-child(2) {
+  top: 38%;
+}
+.sky-story-visual__sheet--evidence i:nth-child(3) {
+  top: 46%;
+  width: 66%;
+}
+.sky-story-visual__sheet--evidence i:nth-child(4) {
+  top: 65%;
+  width: 48%;
+}
+.sky-story-visual__sheet--evidence b {
+  right: 14%;
+  bottom: 13%;
+  width: 10%;
+  height: 7%;
+  background: #c9aa67;
+}
+
+.sky-story-visual__sheet--draft {
+  top: 16%;
+  left: 20%;
+  width: 45%;
+  height: 63%;
+  background: #eff3ed;
+  transform: rotate(-7deg);
+}
+
+.sky-story-visual__sheet--draft i {
+  left: 19%;
+  width: 59%;
+}
+.sky-story-visual__sheet--draft i:nth-child(1) {
+  top: 15%;
+  width: 23%;
+  height: 3px;
+  background: #354e59;
+}
+.sky-story-visual__sheet--draft i:nth-child(2) {
+  top: 29%;
+  width: 47%;
+  height: 3px;
+  background: #354e59;
+}
+.sky-story-visual__sheet--draft i:nth-child(3) {
+  top: 35%;
+  height: 3px;
+  background: #354e59;
+}
+.sky-story-visual__sheet--draft i:nth-child(4) {
+  top: 50%;
+}
+.sky-story-visual__sheet--draft i:nth-child(5) {
+  top: 57%;
+  width: 51%;
+}
+.sky-story-visual__sheet--draft b {
+  left: 19%;
+  top: 70%;
+  width: 20%;
+  height: 4px;
+  background: #c4a05b;
+}
+
+.sky-story-visual__sheet--feedback {
+  top: 60%;
+  left: 49%;
+  width: 33%;
+  height: 25%;
+  background: #e0eae6;
+  transform: rotate(5deg);
+}
+
+.sky-story-visual__sheet--feedback i {
+  left: 17%;
+  width: 62%;
+  background: #829fa2;
+}
+.sky-story-visual__sheet--feedback i:nth-child(1) {
+  top: 27%;
+  width: 31%;
+  height: 2px;
+}
+.sky-story-visual__sheet--feedback i:nth-child(2) {
+  top: 47%;
+}
+.sky-story-visual__sheet--feedback i:nth-child(3) {
+  top: 63%;
+  width: 47%;
+}
+.sky-story-visual__sheet--feedback b {
+  top: 23%;
+  right: 15%;
+  width: 10%;
+  height: 13%;
+  background: #be9a59;
+}
+
+.sky-story-visual__cross {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.sky-story-visual__cross::before,
+.sky-story-visual__cross::after {
+  position: absolute;
+  content: "";
+  background: #79979c;
+}
+
+.sky-story-visual__cross::before {
+  width: 18px;
+  height: 1px;
+  top: 8px;
+  left: 0;
+}
+.sky-story-visual__cross::after {
+  width: 1px;
+  height: 18px;
+  top: 0;
+  left: 8px;
+}
+.sky-story-visual__cross--top {
+  top: 18px;
+  left: 18px;
+}
+.sky-story-visual__cross--bottom {
+  right: 18px;
+  bottom: 18px;
+}
+
+.sky-story-visual__caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  color: #405d66;
+  font-family: var(--font-meta, "IBM Plex Mono"), monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.sky-story-visual__sound {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: #294853;
+  font: inherit;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.sky-story-visual__sound:focus-visible {
+  outline: 2px solid #203f4b;
+  outline-offset: 2px;
+}
+
+.sky-story-visual__sound:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sky-story-visual__sound:not(:disabled):hover {
+    border-color: #a7bdc0;
+    background: #e6efed;
+  }
+}
+
+@media (max-width: 767px) {
+  .sky-story-visual__frame {
+    height: clamp(270px, 74vw, 420px);
+    max-height: 52vh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sky-story-visual__canvas {
+    display: none;
+  }
+  .sky-story-visual[data-scene-ready="true"] .sky-story-visual__fallback {
+    visibility: visible;
+  }
+}
