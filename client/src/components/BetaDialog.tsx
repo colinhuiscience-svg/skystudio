@@ -1,0 +1,111 @@
+import { ReactNode, useEffect, useRef, useState } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
+import {
+  Dialog,
+  DialogClose,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+  useDialogComposition,
+} from "@/components/ui/dialog";
+
+export type BetaDialogProps = {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+};
+
+/** Mount when open; unmount in onClose. Radix owns autofocus, focus trapping and Escape. */
+export default function BetaDialog({
+  title,
+  children,
+  onClose,
+}: BetaDialogProps) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [opener] = useState<HTMLElement | null>(() =>
+    typeof document !== "undefined" &&
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  );
+
+  useEffect(() => {
+    const content = contentRef.current;
+    return () => {
+      // A conditionally mounted dialog has no in-tree DialogTrigger. Do not cancel
+      // or replace Radix autofocus events: restore only if no other control took
+      // focus during close, and never steal focus from a newly opened dialog.
+      window.setTimeout(() => {
+        if (content?.isConnected || !opener?.isConnected) return;
+        const active = document.activeElement;
+        if (!active || active === document.body || !active.isConnected)
+          opener.focus({ preventScroll: true });
+      }, 0);
+    };
+  }, [opener]);
+
+  return (
+    <Dialog
+      open
+      modal
+      onOpenChange={open => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPortal>
+        <DialogOverlay className="sky-modal-backdrop" style={{ zIndex: 50 }} />
+        <BetaDialogContent contentRef={contentRef} title={title}>
+          {children}
+        </BetaDialogContent>
+      </DialogPortal>
+    </Dialog>
+  );
+}
+
+function BetaDialogContent({
+  contentRef,
+  title,
+  children,
+}: {
+  contentRef: React.RefObject<HTMLDivElement | null>;
+  title: string;
+  children: ReactNode;
+}) {
+  const { isComposing } = useDialogComposition();
+  return (
+    <DialogPrimitive.Content
+      ref={contentRef}
+      className="sky-modal"
+      aria-describedby={undefined}
+      style={{
+        position: "fixed",
+        top: "50%",
+        left: "50%",
+        transform: "translate(-50%, -50%)",
+        width: "min(520px, calc(100vw - 36px))",
+        zIndex: 51,
+      }}
+      onEscapeKeyDown={event => {
+        if (event.isComposing || isComposing()) event.preventDefault();
+      }}
+    >
+      <DialogClose asChild>
+        <button
+          className="sky-icon-button"
+          style={{ float: "right" }}
+          type="button"
+          aria-label="Close dialog"
+        >
+          <X size={16} />
+        </button>
+      </DialogClose>
+      <DialogTitle asChild>
+        <h2>{title}</h2>
+      </DialogTitle>
+      {children}
+    </DialogPrimitive.Content>
+  );
+}
+
+export { BetaDialog };

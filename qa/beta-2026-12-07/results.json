@@ -1,0 +1,732 @@
+{
+  "generatedAt": "2026-12-07T12:21:14.366Z",
+  "base": "http://127.0.0.1:3000",
+  "summary": {
+    "total": 22,
+    "passed": 22,
+    "failed": 0
+  },
+  "results": [
+    {
+      "name": "reset token exposes two new password fields without old-password/email requirement",
+      "passed": true,
+      "durationMs": 3307
+    },
+    {
+      "name": "anonymous Concierge is an explanatory section with no model inputs and Escape close",
+      "passed": true,
+      "durationMs": 3108
+    },
+    {
+      "name": "anonymous mobile view stays within viewport without runtime errors",
+      "passed": true,
+      "durationMs": 4
+    },
+    {
+      "name": "saved underlines and yellow highlights render without temporary selection",
+      "passed": true,
+      "durationMs": 281
+    },
+    {
+      "name": "note edits survive switching papers and loaded data does not overwrite them",
+      "passed": true,
+      "durationMs": 295
+    },
+    {
+      "name": "saving notes persists the correct captured paper",
+      "passed": true,
+      "durationMs": 155
+    },
+    {
+      "name": "deleting a saved mark and undoing removal restores its style",
+      "passed": true,
+      "durationMs": 348
+    },
+    {
+      "name": "paper tutor stays disabled without AI consent",
+      "passed": true,
+      "durationMs": 8
+    },
+    {
+      "name": "publication saves final content and navigates without a false unsaved-leave prompt",
+      "passed": true,
+      "durationMs": 350
+    },
+    {
+      "name": "Help dialog traps focus, closes with Escape and restores focus to actual Topbar control",
+      "passed": true,
+      "durationMs": 492,
+      "details": {
+        "dialogTitle": "How SKY works",
+        "openerAccessibleName": "Help and focus setup",
+        "trappedTab": true,
+        "asyncCloseFocusRestored": true
+      }
+    },
+    {
+      "name": "owner Focus queue renders and public admission remains behind explicit confirmation",
+      "passed": true,
+      "durationMs": 3249
+    },
+    {
+      "name": "affected desktop baseline UI has no browser runtime errors or viewport overflow",
+      "passed": true,
+      "durationMs": 3
+    },
+    {
+      "name": "lost publication response freezes editor and permits zero-balance confirmation",
+      "passed": true,
+      "durationMs": 4778,
+      "details": {
+        "syntheticCommits": 1,
+        "finalDraftSaves": 1,
+        "automaticTransportAttempts": 2,
+        "zeroBalanceConfirmed": true,
+        "autosaveObservationMs": 3900
+      }
+    },
+    {
+      "name": "manual publication confirmation directly reuses pinned payload with no final save or autosave replay",
+      "passed": true,
+      "durationMs": 94,
+      "details": {
+        "syntheticCommits": 1,
+        "finalDraftSaves": 1,
+        "publishWireAttempts": 3,
+        "automaticTransportRetries": 1,
+        "userConfirmationAttempts": 1,
+        "identicalPinnedPayloads": true
+      }
+    },
+    {
+      "name": "late old editor publication cannot navigate clear or overwrite explicit new-draft",
+      "passed": true,
+      "durationMs": 4276,
+      "details": {
+        "oldArticleId": 801,
+        "replacementSavedId": null,
+        "replacementPayloadPreserved": true,
+        "oldCompletionOnlyRefreshesCaches": true,
+        "confirmations": 2
+      }
+    },
+    {
+      "name": "late old editor publication cannot navigate clear or overwrite explicit existing-draft",
+      "passed": true,
+      "durationMs": 4359,
+      "details": {
+        "oldArticleId": 801,
+        "replacementSavedId": 850,
+        "replacementPayloadPreserved": true,
+        "oldCompletionOnlyRefreshesCaches": true,
+        "confirmations": 2
+      }
+    },
+    {
+      "name": "Teams NO_CONTACT_RESTRICTED hides previously cached authorized history and disables contact",
+      "passed": true,
+      "durationMs": 992,
+      "details": {
+        "denial": "NO_CONTACT_RESTRICTED",
+        "authorizedHistoryMountedBeforeDenial": true,
+        "sameRoomStillMounted": true,
+        "cachedHistoryHidden": true,
+        "unsentPromptPreserved": true,
+        "syntheticDeniedTeamSends": 1,
+        "providerCalls": 0,
+        "creditsUnchanged": true
+      }
+    },
+    {
+      "name": "late annotation success for old paper cannot clear new paper passage note or enable wrong undo",
+      "passed": true,
+      "durationMs": 1446,
+      "details": {
+        "oldPaperCompletionPreservesNewPassageAndNote": true,
+        "oldMarkDoesNotBecomeNewUndoTarget": true,
+        "ownPaperUndoId": 901
+      }
+    },
+    {
+      "name": "late old paper successful deletion cannot reveal restore or change new-paper undo",
+      "passed": true,
+      "durationMs": 1261,
+      "details": {
+        "oldDeleteFailed": false,
+        "newPaperUndoRemovalDisabled": true,
+        "noSyntheticRestoreSent": true,
+        "originalMarkPreservedOnFailure": null
+      }
+    },
+    {
+      "name": "late old paper failed deletion cannot reveal restore or change new-paper undo",
+      "passed": true,
+      "durationMs": 1294,
+      "details": {
+        "oldDeleteFailed": true,
+        "newPaperUndoRemovalDisabled": true,
+        "noSyntheticRestoreSent": true,
+        "originalMarkPreservedOnFailure": true
+      }
+    },
+    {
+      "name": "failed annotation delete in current paper retains mark and never enables restoration",
+      "passed": true,
+      "durationMs": 743
+    },
+    {
+      "name": "all targeted mounted scenarios have zero browser runtime exceptions and zero forwarded real API mutations",
+      "passed": true,
+      "durationMs": 0
+    }
+  ],
+  "fixtureMutations": [
+    {
+      "scenario": "baseline",
+      "name": "research.saveNote",
+      "method": "POST",
+      "input": {
+        "paperId": 501,
+        "content": "Unsaved first-paper thinking"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 701
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.annotate",
+      "method": "POST",
+      "input": {
+        "paperId": 501,
+        "quote": "Method",
+        "color": "yellow",
+        "style": "underline",
+        "note": null
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Synthetic published title",
+        "abstract": "",
+        "body": "Synthetic evidence and limitations for safe fixture testing.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": null,
+        "clientDraftId": "8658fe27-bc2c-4d3d-b360-038a456c927a"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Synthetic published title",
+        "abstract": "",
+        "body": "Synthetic evidence and limitations for safe fixture testing.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": 801,
+        "clientDraftId": "8658fe27-bc2c-4d3d-b360-038a456c927a"
+      },
+      "action": "synthetic",
+      "syntheticCommitted": true
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Pinned publication title",
+        "abstract": "Pinned abstract",
+        "body": "Pinned publication body with one final save.",
+        "focus": "Source evaluation",
+        "tags": [
+          "pinned",
+          "fixture"
+        ],
+        "id": null,
+        "clientDraftId": "2e6bab80-a6cb-47d4-b78c-1d81ac4daf0b"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Pinned publication title",
+        "abstract": "Pinned abstract",
+        "body": "Pinned publication body with one final save.",
+        "focus": "Source evaluation",
+        "tags": [
+          "pinned",
+          "fixture"
+        ],
+        "id": 801,
+        "clientDraftId": "2e6bab80-a6cb-47d4-b78c-1d81ac4daf0b"
+      },
+      "action": "synthetic-commit-transport-abort",
+      "syntheticCommitted": true
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Pinned publication title",
+        "abstract": "Pinned abstract",
+        "body": "Pinned publication body with one final save.",
+        "focus": "Source evaluation",
+        "tags": [
+          "pinned",
+          "fixture"
+        ],
+        "id": 801,
+        "clientDraftId": "2e6bab80-a6cb-47d4-b78c-1d81ac4daf0b"
+      },
+      "action": "synthetic-commit-transport-abort",
+      "syntheticIdempotentReplay": true
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Pinned publication title",
+        "abstract": "Pinned abstract",
+        "body": "Pinned publication body with one final save.",
+        "focus": "Source evaluation",
+        "tags": [
+          "pinned",
+          "fixture"
+        ],
+        "id": 801,
+        "clientDraftId": "2e6bab80-a6cb-47d4-b78c-1d81ac4daf0b"
+      },
+      "action": "synthetic",
+      "syntheticIdempotentReplay": true
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Old pending publication",
+        "abstract": "",
+        "body": "Old editor payload never belongs to the new editor.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": null,
+        "clientDraftId": "c63160e4-d9d3-4766-a6c4-95e6cac78332"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Old pending publication",
+        "abstract": "",
+        "body": "Old editor payload never belongs to the new editor.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": 801,
+        "clientDraftId": "c63160e4-d9d3-4766-a6c4-95e6cac78332"
+      },
+      "action": "synthetic",
+      "syntheticCommitted": true,
+      "waiting": false
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Protected new-draft editor",
+        "abstract": "",
+        "body": "Protected replacement text survives old async success.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": null,
+        "clientDraftId": "b3b696fd-4168-45cc-b53d-26c1dea7880e"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Old pending publication",
+        "abstract": "",
+        "body": "Old editor payload never belongs to the new editor.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": null,
+        "clientDraftId": "c4b224a3-0d70-4937-ac80-772a0a8b6a1c"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Old pending publication",
+        "abstract": "",
+        "body": "Old editor payload never belongs to the new editor.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": 801,
+        "clientDraftId": "c4b224a3-0d70-4937-ac80-772a0a8b6a1c"
+      },
+      "action": "synthetic",
+      "syntheticCommitted": true,
+      "waiting": false
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Protected existing-draft editor",
+        "abstract": "Replacement abstract",
+        "body": "Protected replacement text survives old async success.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": 850,
+        "clientDraftId": "synthetic-new-editor-key"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "teams.send",
+      "method": "POST",
+      "input": {
+        "teamId": 301,
+        "prompt": "Synthetic unsent joint question"
+      },
+      "action": "synthetic",
+      "denial": "NO_CONTACT_RESTRICTED"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.annotate",
+      "method": "POST",
+      "input": {
+        "paperId": 501,
+        "quote": "distinct",
+        "color": "yellow",
+        "style": "highlight",
+        "note": "Old paper pending mark"
+      },
+      "action": "synthetic",
+      "waiting": false
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.annotate",
+      "method": "POST",
+      "input": {
+        "paperId": 502,
+        "quote": "separate",
+        "color": "yellow",
+        "style": "highlight",
+        "note": "New paper protected annotation note"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 901
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 701
+      },
+      "action": "synthetic",
+      "waiting": false
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 701
+      },
+      "action": "synthetic",
+      "waiting": false,
+      "fixtureError": "SYNTHETIC_DELETE_FAILED"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 701
+      },
+      "action": "synthetic",
+      "fixtureError": "SYNTHETIC_DELETE_FAILED"
+    }
+  ],
+  "browserErrors": [],
+  "consoleErrors": [
+    {
+      "scenario": "anonymous",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "anonymous",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "anonymous",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "anonymous",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "anonymous",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "anonymous",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "anonymous",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "baseline",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "baseline",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "baseline",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "baseline",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "baseline",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "baseline",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "baseline",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "baseline",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "text": "[API Mutation Error] TRPCClientError: Failed to fetch\n    at TRPCClientError2.from (http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2028:12)\n    at http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2430:42"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "text": "[API Mutation Error] TRPCClientError: NO_CONTACT_RESTRICTED\n    at TRPCClientError2.from (http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2027:44)\n    at http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2421:44"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "text": "[API Query Error] TRPCClientError: NO_CONTACT_RESTRICTED\n    at TRPCClientError2.from (http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2027:44)\n    at http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2421:44"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "text": "[API Query Error] TRPCClientError: NO_CONTACT_RESTRICTED\n    at TRPCClientError2.from (http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2027:44)\n    at http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2421:44"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "text": "[API Mutation Error] TRPCClientError: SYNTHETIC_DELETE_FAILED\n    at TRPCClientError2.from (http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2027:44)\n    at http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2421:44"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "text": "Failed to load resource: net::ERR_FAILED"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "text": "[API Mutation Error] TRPCClientError: SYNTHETIC_DELETE_FAILED\n    at TRPCClientError2.from (http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2027:44)\n    at http://127.0.0.1:3000/@fs/home/ubuntu/skystudio/node_modules/.vite/deps/chunk-PW5TVJTU.js?v=f6a37892:2421:44"
+    }
+  ],
+  "transientSetupEvents": [],
+  "realMutationsForwarded": 0,
+  "realApiQueriesForwarded": 0,
+  "externalRequestsForwarded": 0,
+  "staticGetRequestsForwarded": 816,
+  "scope": "Mounted application UI with fully synthetic tRPC responses. No real-account, provider, capacity, database, payment, or owner-phase certification."
+}

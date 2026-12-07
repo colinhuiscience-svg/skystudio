@@ -1016,3 +1016,8 @@ html.dark .sky-network-banner { border-color: #927d38; background: #2c291b; colo
 .site-footer .sky-creator-watermark { position: static; margin-top: 12px; pointer-events: auto; }
 @media (max-width: 700px) { .site-team-grid, .sky-profile-customization { grid-template-columns: 1fr; } .sky-creator-watermark { right: 8px; bottom: 8px; } }
 html.dark .sky-creator-watermark { background: rgba(17,35,43,.9); color: #b8c9cc; border-color: #3b5961; }
+
+/* Persisted marks remain legible independently of temporary selection. */
+.research-underline { text-decoration-line: underline; text-decoration-thickness: 2px; text-underline-offset: 0.18em; text-decoration-color: currentColor; }
+.research-highlight.yellow { background: #f6df6d; color: #142431; }
+.research-highlight.green { background: #b9dcc7; color: #142431; }

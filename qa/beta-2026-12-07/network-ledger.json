@@ -1,0 +1,2303 @@
+{
+  "realMutationsForwarded": 0,
+  "realApiQueriesForwarded": 0,
+  "externalRequestsForwarded": 0,
+  "staticGetRequestsForwarded": 816,
+  "routing": [
+    {
+      "scenario": "anonymous",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "anonymous",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "anonymous",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "anonymous",
+      "method": "GET",
+      "path": "/api/trpc/beta.phase",
+      "names": [
+        "beta.phase"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "anonymous",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "anonymous",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "anonymous",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "anonymous",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "anonymous",
+      "method": "GET",
+      "path": "/api/trpc/beta.phase",
+      "names": [
+        "beta.phase"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/research.library",
+      "names": [
+        "research.library"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/api/trpc/research.saveNote",
+      "names": [
+        "research.saveNote"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/research.note",
+      "names": [
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/api/trpc/research.deleteAnnotation",
+      "names": [
+        "research.deleteAnnotation"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations",
+      "names": [
+        "research.annotations"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/api/trpc/research.annotate",
+      "names": [
+        "research.annotate"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations",
+      "names": [
+        "research.annotations"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/api/trpc/articles.saveDraft",
+      "names": [
+        "articles.saveDraft"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/api/trpc/articles.publish",
+      "names": [
+        "articles.publish"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/auth.me,profile.me,articles.list,auth.me,profile.me,articles.list",
+      "names": [
+        "auth.me",
+        "profile.me",
+        "articles.list",
+        "auth.me",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "baseline",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/owner.status",
+      "names": [
+        "owner.status"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "method": "GET",
+      "path": "/api/trpc/owner.analytics,owner.activation,owner.reviewQueue",
+      "names": [
+        "owner.analytics",
+        "owner.activation",
+        "owner.reviewQueue"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "POST",
+      "path": "/api/trpc/articles.saveDraft",
+      "names": [
+        "articles.saveDraft"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "POST",
+      "path": "/api/trpc/articles.publish",
+      "names": [
+        "articles.publish"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "POST",
+      "path": "/api/trpc/articles.publish",
+      "names": [
+        "articles.publish"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "GET",
+      "path": "/api/trpc/auth.me,profile.me,articles.list",
+      "names": [
+        "auth.me",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "POST",
+      "path": "/api/trpc/articles.publish",
+      "names": [
+        "articles.publish"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "method": "GET",
+      "path": "/api/trpc/auth.me,profile.me,articles.list,auth.me,profile.me,articles.list",
+      "names": [
+        "auth.me",
+        "profile.me",
+        "articles.list",
+        "auth.me",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "POST",
+      "path": "/api/trpc/articles.saveDraft",
+      "names": [
+        "articles.saveDraft"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "POST",
+      "path": "/api/trpc/articles.publish",
+      "names": [
+        "articles.publish"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "GET",
+      "path": "/api/trpc/auth.me,profile.me,articles.list",
+      "names": [
+        "auth.me",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "POST",
+      "path": "/api/trpc/articles.saveDraft",
+      "names": [
+        "articles.saveDraft"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "method": "GET",
+      "path": "/api/trpc/articles.revisions,articles.revisions",
+      "names": [
+        "articles.revisions",
+        "articles.revisions"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "POST",
+      "path": "/api/trpc/articles.saveDraft",
+      "names": [
+        "articles.saveDraft"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "POST",
+      "path": "/api/trpc/articles.publish",
+      "names": [
+        "articles.publish"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "GET",
+      "path": "/api/trpc/articles.drafts,articles.mine",
+      "names": [
+        "articles.drafts",
+        "articles.mine"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "GET",
+      "path": "/api/trpc/articles.revisions",
+      "names": [
+        "articles.revisions"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "GET",
+      "path": "/api/trpc/auth.me,profile.me,articles.list",
+      "names": [
+        "auth.me",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "POST",
+      "path": "/api/trpc/articles.saveDraft",
+      "names": [
+        "articles.saveDraft"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "method": "GET",
+      "path": "/api/trpc/articles.revisions",
+      "names": [
+        "articles.revisions"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "GET",
+      "path": "/api/trpc/teams.list,partnerships.incoming,partnerships.usage",
+      "names": [
+        "teams.list",
+        "partnerships.incoming",
+        "partnerships.usage"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "GET",
+      "path": "/api/trpc/teams.consent,teams.messages",
+      "names": [
+        "teams.consent",
+        "teams.messages"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "POST",
+      "path": "/api/trpc/teams.send",
+      "names": [
+        "teams.send"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "GET",
+      "path": "/api/trpc/teams.consent,teams.messages,auth.me,profile.me",
+      "names": [
+        "teams.consent",
+        "teams.messages",
+        "auth.me",
+        "profile.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/api/trpc/research.library",
+      "names": [
+        "research.library"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "POST",
+      "path": "/api/trpc/research.annotate",
+      "names": [
+        "research.annotate"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "POST",
+      "path": "/api/trpc/research.annotate",
+      "names": [
+        "research.annotate"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations",
+      "names": [
+        "research.annotations"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "POST",
+      "path": "/api/trpc/research.deleteAnnotation",
+      "names": [
+        "research.deleteAnnotation"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations",
+      "names": [
+        "research.annotations"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/api/trpc/research.library",
+      "names": [
+        "research.library"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "POST",
+      "path": "/api/trpc/research.deleteAnnotation",
+      "names": [
+        "research.deleteAnnotation"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations",
+      "names": [
+        "research.annotations"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "GET",
+      "path": "/api/trpc/research.library",
+      "names": [
+        "research.library"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "POST",
+      "path": "/api/trpc/research.deleteAnnotation",
+      "names": [
+        "research.deleteAnnotation"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "method": "GET",
+      "path": "/css2",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "method": "GET",
+      "path": "/api/platform/config.js",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "method": "POST",
+      "path": "/__manus__/logs",
+      "action": "aborted",
+      "reason": "non-static-or-external"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "method": "GET",
+      "path": "/api/trpc/auth.me",
+      "names": [
+        "auth.me"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "method": "GET",
+      "path": "/api/trpc/notifications.list,profile.me,articles.list",
+      "names": [
+        "notifications.list",
+        "profile.me",
+        "articles.list"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "method": "GET",
+      "path": "/api/trpc/research.library",
+      "names": [
+        "research.library"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "method": "GET",
+      "path": "/api/trpc/research.annotations,research.note",
+      "names": [
+        "research.annotations",
+        "research.note"
+      ],
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "method": "POST",
+      "path": "/api/trpc/research.deleteAnnotation",
+      "names": [
+        "research.deleteAnnotation"
+      ],
+      "action": "synthetic"
+    }
+  ],
+  "calls": [
+    {
+      "scenario": "anonymous",
+      "name": "beta.phase",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "anonymous",
+      "name": "beta.phase",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.library",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.saveNote",
+      "method": "POST",
+      "input": {
+        "paperId": 501,
+        "content": "Unsaved first-paper thinking"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 701
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.annotate",
+      "method": "POST",
+      "input": {
+        "paperId": 501,
+        "quote": "Method",
+        "color": "yellow",
+        "style": "underline",
+        "note": null
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Synthetic published title",
+        "abstract": "",
+        "body": "Synthetic evidence and limitations for safe fixture testing.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": null,
+        "clientDraftId": "8658fe27-bc2c-4d3d-b360-038a456c927a"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Synthetic published title",
+        "abstract": "",
+        "body": "Synthetic evidence and limitations for safe fixture testing.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": 801,
+        "clientDraftId": "8658fe27-bc2c-4d3d-b360-038a456c927a"
+      },
+      "action": "synthetic",
+      "syntheticCommitted": true
+    },
+    {
+      "scenario": "baseline",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "owner.status",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "owner.analytics",
+      "method": "GET",
+      "input": {
+        "days": 30
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "owner.activation",
+      "method": "GET",
+      "input": {
+        "days": 30
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "baseline",
+      "name": "owner.reviewQueue",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Pinned publication title",
+        "abstract": "Pinned abstract",
+        "body": "Pinned publication body with one final save.",
+        "focus": "Source evaluation",
+        "tags": [
+          "pinned",
+          "fixture"
+        ],
+        "id": null,
+        "clientDraftId": "2e6bab80-a6cb-47d4-b78c-1d81ac4daf0b"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Pinned publication title",
+        "abstract": "Pinned abstract",
+        "body": "Pinned publication body with one final save.",
+        "focus": "Source evaluation",
+        "tags": [
+          "pinned",
+          "fixture"
+        ],
+        "id": 801,
+        "clientDraftId": "2e6bab80-a6cb-47d4-b78c-1d81ac4daf0b"
+      },
+      "action": "synthetic-commit-transport-abort",
+      "syntheticCommitted": true
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Pinned publication title",
+        "abstract": "Pinned abstract",
+        "body": "Pinned publication body with one final save.",
+        "focus": "Source evaluation",
+        "tags": [
+          "pinned",
+          "fixture"
+        ],
+        "id": 801,
+        "clientDraftId": "2e6bab80-a6cb-47d4-b78c-1d81ac4daf0b"
+      },
+      "action": "synthetic-commit-transport-abort",
+      "syntheticIdempotentReplay": true
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Pinned publication title",
+        "abstract": "Pinned abstract",
+        "body": "Pinned publication body with one final save.",
+        "focus": "Source evaluation",
+        "tags": [
+          "pinned",
+          "fixture"
+        ],
+        "id": 801,
+        "clientDraftId": "2e6bab80-a6cb-47d4-b78c-1d81ac4daf0b"
+      },
+      "action": "synthetic",
+      "syntheticIdempotentReplay": true
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "lost-publication-response",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Old pending publication",
+        "abstract": "",
+        "body": "Old editor payload never belongs to the new editor.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": null,
+        "clientDraftId": "c63160e4-d9d3-4766-a6c4-95e6cac78332"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Old pending publication",
+        "abstract": "",
+        "body": "Old editor payload never belongs to the new editor.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": 801,
+        "clientDraftId": "c63160e4-d9d3-4766-a6c4-95e6cac78332"
+      },
+      "action": "synthetic",
+      "syntheticCommitted": true,
+      "waiting": false
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Protected new-draft editor",
+        "abstract": "",
+        "body": "Protected replacement text survives old async success.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": null,
+        "clientDraftId": "b3b696fd-4168-45cc-b53d-26c1dea7880e"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.revisions",
+      "method": "GET",
+      "input": {
+        "id": 1
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-new-draft",
+      "name": "articles.revisions",
+      "method": "GET",
+      "input": {
+        "id": 802
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Old pending publication",
+        "abstract": "",
+        "body": "Old editor payload never belongs to the new editor.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": null,
+        "clientDraftId": "c4b224a3-0d70-4937-ac80-772a0a8b6a1c"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.publish",
+      "method": "POST",
+      "input": {
+        "title": "Old pending publication",
+        "abstract": "",
+        "body": "Old editor payload never belongs to the new editor.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": 801,
+        "clientDraftId": "c4b224a3-0d70-4937-ac80-772a0a8b6a1c"
+      },
+      "action": "synthetic",
+      "syntheticCommitted": true,
+      "waiting": false
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.drafts",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.mine",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.revisions",
+      "method": "GET",
+      "input": {
+        "id": 850
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.saveDraft",
+      "method": "POST",
+      "input": {
+        "title": "Protected existing-draft editor",
+        "abstract": "Replacement abstract",
+        "body": "Protected replacement text survives old async success.",
+        "focus": "Source evaluation",
+        "tags": [],
+        "id": 850,
+        "clientDraftId": "synthetic-new-editor-key"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "late-publish-existing-draft",
+      "name": "articles.revisions",
+      "method": "GET",
+      "input": {
+        "id": 850
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "teams.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "partnerships.incoming",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "partnerships.usage",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "teams.consent",
+      "method": "GET",
+      "input": {
+        "teamId": 301
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "teams.messages",
+      "method": "GET",
+      "input": {
+        "teamId": 301
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "teams.send",
+      "method": "POST",
+      "input": {
+        "teamId": 301,
+        "prompt": "Synthetic unsent joint question"
+      },
+      "action": "synthetic",
+      "denial": "NO_CONTACT_RESTRICTED"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "teams.consent",
+      "method": "GET",
+      "input": {
+        "teamId": 301
+      },
+      "action": "synthetic",
+      "denial": "NO_CONTACT_RESTRICTED"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "teams.messages",
+      "method": "GET",
+      "input": {
+        "teamId": 301
+      },
+      "action": "synthetic",
+      "denial": "NO_CONTACT_RESTRICTED"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "teams-cached-history-denial",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.library",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.annotate",
+      "method": "POST",
+      "input": {
+        "paperId": 501,
+        "quote": "distinct",
+        "color": "yellow",
+        "style": "highlight",
+        "note": "Old paper pending mark"
+      },
+      "action": "synthetic",
+      "waiting": false
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.annotate",
+      "method": "POST",
+      "input": {
+        "paperId": 502,
+        "quote": "separate",
+        "color": "yellow",
+        "style": "highlight",
+        "note": "New paper protected annotation note"
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 901
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-annotation",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.library",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 701
+      },
+      "action": "synthetic",
+      "waiting": false
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-success",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.library",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 701
+      },
+      "action": "synthetic",
+      "waiting": false,
+      "fixtureError": "SYNTHETIC_DELETE_FAILED"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 502
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-late-delete-failure",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "auth.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "notifications.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "profile.me",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "articles.list",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "research.library",
+      "method": "GET",
+      "input": {},
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "research.annotations",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "research.note",
+      "method": "GET",
+      "input": {
+        "paperId": 501
+      },
+      "action": "synthetic"
+    },
+    {
+      "scenario": "paper-failed-delete-same-paper",
+      "name": "research.deleteAnnotation",
+      "method": "POST",
+      "input": {
+        "id": 701
+      },
+      "action": "synthetic",
+      "fixtureError": "SYNTHETIC_DELETE_FAILED"
+    }
+  ]
+}

@@ -1,4 +1,9 @@
-import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, decodeOAuthState } from "@shared/const";
+import {
+  AXIOS_TIMEOUT_MS,
+  COOKIE_NAME,
+  ONE_YEAR_MS,
+  decodeOAuthState,
+} from "@shared/const";
 import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
@@ -167,7 +172,11 @@ class SDKServer {
    */
   async createSessionToken(
     openId: string,
-    options: { expiresInMs?: number; name?: string; sessionVersion?: number } = {}
+    options: {
+      expiresInMs?: number;
+      name?: string;
+      sessionVersion?: number;
+    } = {}
   ): Promise<string> {
     return this.signSession(
       {
@@ -193,7 +202,9 @@ class SDKServer {
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
-      ...(typeof payload.sessionVersion === "number" ? { sessionVersion: payload.sessionVersion } : {}),
+      ...(typeof payload.sessionVersion === "number"
+        ? { sessionVersion: payload.sessionVersion }
+        : {}),
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
       .setExpirationTime(expirationSeconds)
@@ -202,7 +213,12 @@ class SDKServer {
 
   async verifySession(
     cookieValue: string | undefined | null
-  ): Promise<{ openId: string; appId: string; name: string; sessionVersion?: number } | null> {
+  ): Promise<{
+    openId: string;
+    appId: string;
+    name: string;
+    sessionVersion?: number;
+  } | null> {
     if (!cookieValue) {
       console.warn("[Auth] Missing session cookie");
       return null;
@@ -213,11 +229,15 @@ class SDKServer {
       const { payload } = await jwtVerify(cookieValue, secretKey, {
         algorithms: ["HS256"],
       });
-      const { openId, appId, name, sessionVersion } = payload as Record<string, unknown>;
+      const { openId, appId, name, sessionVersion } = payload as Record<
+        string,
+        unknown
+      >;
 
       if (
         !isNonEmptyString(openId) ||
-        (!isNonEmptyString(appId) || appId !== ENV.appId) ||
+        !isNonEmptyString(appId) ||
+        appId !== ENV.appId ||
         typeof name !== "string"
       ) {
         console.warn("[Auth] Session payload missing required fields");
@@ -228,7 +248,8 @@ class SDKServer {
         openId,
         appId,
         name,
-        sessionVersion: typeof sessionVersion === "number" ? sessionVersion : undefined,
+        sessionVersion:
+          typeof sessionVersion === "number" ? sessionVersion : undefined,
       };
     } catch (error) {
       console.warn("[Auth] Session verification failed", String(error));
@@ -267,7 +288,8 @@ class SDKServer {
     if (!sessionToken && req.path.startsWith("/api/scheduled/")) {
       const ticket = cookies.get("app_session_id");
       const identity = await this.verifySession(ticket);
-      if (identity?.openId.startsWith(CRON_OPEN_ID_PREFIX)) sessionToken = ticket;
+      if (identity?.openId.startsWith(CRON_OPEN_ID_PREFIX))
+        sessionToken = ticket;
     }
 
     // 2. Fallback to the Authorization header (Preview auto-login via
@@ -287,6 +309,9 @@ class SDKServer {
     }
 
     if (session.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
+      if (!req.path.startsWith("/api/scheduled/")) {
+        throw ForbiddenError("Scheduled session cannot access user routes");
+      }
       const userInfo = await this.getUserInfoWithJwt(sessionToken ?? "");
       const taskUid = userInfo.taskUid ?? null;
       if (!taskUid) {
@@ -296,38 +321,31 @@ class SDKServer {
     }
 
     const sessionUserId = session.openId;
-    const signedInAt = new Date();
-    let user = await db.getUserByOpenId(sessionUserId);
-
-    // If user not in DB, sync from OAuth server automatically
-    if (!user) {
-      try {
-        const userInfo = await this.getUserInfoWithJwt(sessionToken ?? "");
-        await db.upsertUser({
-          openId: userInfo.openId,
-          name: userInfo.name || null,
-          email: userInfo.email ?? null,
-          loginMethod: userInfo.loginMethod ?? userInfo.platform ?? null,
-          lastSignedIn: signedInAt,
-        });
-        user = await db.getUserByOpenId(userInfo.openId);
-      } catch (error) {
-        console.error("[Auth] Failed to sync user from OAuth:", error);
-        throw ForbiddenError("Failed to sync user info");
-      }
-    }
+    const user = await db.getUserByOpenId(sessionUserId);
 
     if (!user) {
       throw ForbiddenError("User not found");
     }
-    if (session.sessionVersion !== undefined && session.sessionVersion !== user.sessionVersion) {
+    // SKY uses application-owned email login. A valid Preview/gateway Manus JWT
+    // is project access, not evidence of this account's verified email admission.
+    // Keep OAuth APIs and scheduled callbacks, but never auto-provision a tester
+    // or resurrect a retired account while resolving an ordinary user session.
+    if (user.loginMethod !== "email" || !user.email || !user.passwordHash) {
+      throw ForbiddenError("Email login required");
+    }
+    if (!user.emailVerifiedAt) {
+      throw ForbiddenError("EMAIL_NOT_VERIFIED");
+    }
+    if (
+      session.sessionVersion === undefined ||
+      session.sessionVersion !== user.sessionVersion
+    ) {
       throw ForbiddenError("Session revoked");
     }
-
-    await db.upsertUser({
-      openId: user.openId,
-      lastSignedIn: signedInAt,
-    });
+    const { getPhase } = await import("../beta");
+    if ((await getPhase()) === "beta" && user.betaInviteId == null) {
+      throw ForbiddenError("BETA_CODE_REQUIRED");
+    }
 
     return user;
   }

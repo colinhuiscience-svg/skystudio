@@ -2,6 +2,18 @@
 
 **Status:** Approved on 7 December 2026. The owner subsequently requested the full implementation now, without pausing for a separate v0 review. Keep the final public-deployment confirmation gate. No AI-generated video or feature-review prompts.
 
+## Current priority: one-week beta-readiness sprint
+
+The owner's 7 December instruction approves implementing the beta-relevant competitive plan now. This supersedes earlier planning-only and presentation-only exclusions for this sprint. Preserve existing cloud/brand identity, pages, prices and allowances, Qwen-only behavior, two-person teams and user data. Publication remains separate with auto-publish disabled.
+
+Complete the existing research loop: verified invite access, usable custom focus with a clearly labeled manual/deferred review path, private recoverable drafts, intentional publication, source work and persistent markings, actionable peer feedback, a small owner review/appeal queue, notifications, and short accessible onboarding. Remove invented usefulness scores. Limit operational events to predefined names and scalar metadata; never record research text in analytics.
+
+`server/db.ts` owns row authorization, safe public projections, transactional drafts/coins/rewards, complete owner-scoped export and collaborator-safe account retirement. `server/emailAuth.ts` and `server/beta.ts` own single-use verification/reset/invite binding, trusted email origins and throttling. `server/ai.ts` owns bounded Qwen requests and honest status; `_core/index.ts` owns health and safe request handling. `server/routers.ts` integrates consent and manual review. Minimal additive durable-state changes belong to `drizzle/schema.ts` and reviewed migrations. The existing Home, ResearchDesk, Auth, Teams, OwnerDashboard and Status pages expose those workflows, with small reusable components rather than a new application architecture.
+
+Every Qwen path requires appropriate consent, including all participants whose team history is included and article authors whose work is reviewed. Anonymous model requests are disabled while preserving the public explanatory entry point. Timeouts, concurrency bounds and safe errors leave manual work usable. Wisp keeps zero AI credits: team eligibility does not invent a sending allowance. No alternative model or simulated approval is introduced.
+
+Development and production share a database: tests use mocks or a disposable local database, never real managed users. Migrations are additive and reviewed. Raw invite strings may be replaced with their existing hashes without revoking testers or rewriting history; historical exposure remains an owner follow-up. No real charges, phase changes, public GitHub pushes or publication are included. Valid Resend/sender/inbox proof, genuine reachable Qwen/model evidence, responsible support/moderator contacts, qualified student/privacy/legal review, provider restore evidence and capacity testing remain external release gates. Defer novel social/recommendation engines, institution integrations, expanded teams, new pricing and broad growth features.
+
 ## Creative direction: the research room in motion
 
 SKY should feel like a thoughtful student research room, presented with the precision and visual pacing of an editorial product launch. The public site will tell a short visual story through scroll-linked scenes. The studio will use the same visual language with much less motion, so reading, annotating, writing, and responding remain the focus.

@@ -1,0 +1,89 @@
+{
+  "summary": {
+    "total": 22,
+    "passed": 22,
+    "failed": 0
+  },
+  "realMutationsForwarded": 0,
+  "realApiQueriesForwarded": 0,
+  "externalRequestsForwarded": 0,
+  "browserRuntimeExceptions": 0,
+  "finalSetupTransientEvents": [],
+  "consoleErrorClassifications": {
+    "blocked_or_failed_resource": 51,
+    "expected_synthetic_api_error": 6
+  },
+  "syntheticMutationCounts": {
+    "research.saveNote": 1,
+    "research.deleteAnnotation": 5,
+    "research.annotate": 3,
+    "articles.saveDraft": 6,
+    "articles.publish": 6,
+    "teams.send": 1
+  },
+  "totalSyntheticMutationRequests": 22,
+  "syntheticQueryRequests": 113,
+  "confirmedApplicationDefects": [],
+  "runHistory": [
+    {
+      "artifact": "results-run1.json",
+      "passed": 19,
+      "total": 22,
+      "failures": "Help immediate close focus timing; absent revision UI for newly saved publish session; headless Teams visibility event did not refetch. Harness assumptions, not confirmed app defects."
+    },
+    {
+      "artifact": "results-run2.json",
+      "passed": 21,
+      "total": 22,
+      "failures": "Teams headless visibility stimulus still did not refetch. Replaced with mounted synthetic send-denial onError path."
+    },
+    {
+      "artifact": "results-run3-interrupted.json",
+      "passed": 20,
+      "totalRecorded": 21,
+      "failures": "ERR_CONNECTION_REFUSED during next scenario navigation setup. Existing tsx watch server recovered; no competing server started."
+    },
+    {
+      "artifact": "results.json",
+      "passed": 22,
+      "total": 22,
+      "failed": 0
+    }
+  ],
+  "keyFindings": [
+    "Corrected reset structural password selectors and case-insensitive labels; no email or old-password field.",
+    "Anonymous Concierge is section#auth-concierge-panel, no prompt fields or model calls; Escape closes and restores trigger focus.",
+    "Actual Topbar Help name is Help and focus setup; mounted Help dialog traps Tab and restores opener after async cleanup.",
+    "Owner Focus queue and opt-in metrics render; PUBLIC text plus acknowledgment enables confirmation; confirmation is never clicked and owner.setPhase count is zero.",
+    "Publication response loss: one final draft save, one synthetic server commit, two initial aborted wire attempts (app auto-retries transport once), then one user confirmation wire attempt. All three publication inputs are identical, no autosave or extra save; balance zero does not prevent confirmation and editor fields/save are frozen.",
+    "Delayed old publish completion leaves explicit separate new draft and resumed existing draft mounted, with title/body and new autosave id/clientDraftId preserved; old completion may refresh caches.",
+    "Teams authorized cached history first mounted; intercepted teams.send returns NO_CONTACT_RESTRICTED; actual onError refetch receives same denial for teams.consent and teams.messages. Cached history hides, prompt remains, contact disabled, synthetic denied send count one, credits unchanged, no provider call.",
+    "Late PaperDesk annotation success preserves new-paper passage/note, cannot supply wrong undo target. Late successful/failed deletes cannot reveal wrong-paper restoration. Current-paper failed delete preserves mark and disables undo removal."
+  ],
+  "scope": "Mounted app UI with synthetic tRPC fixtures only. Does not certify real account/auth, live database integrity, Qwen/provider behavior, capacity, payment, or owner release admission.",
+  "files": {
+    "harness": "/tmp/sky-beta-browser.cjs",
+    "results": "/tmp/sky-beta-browser-evidence/results.json",
+    "networkLedger": "/tmp/sky-beta-browser-evidence/network-ledger.json",
+    "runLog": "/tmp/sky-beta-browser-evidence/run.log",
+    "screenshots": [
+      "concierge-mobile.png",
+      "failure-12.png",
+      "failure-16.png",
+      "failure-9.png",
+      "help-desktop.png",
+      "late-publish-existing-draft.png",
+      "late-publish-new-draft.png",
+      "owner-desktop.png",
+      "paper-failed-delete-no-restore.png",
+      "paper-late-annotation-safe-undo.png",
+      "paper-late-delete-failure.png",
+      "paper-late-delete-success.png",
+      "publication-uncertain-zero-balance.png",
+      "reset-mobile.png",
+      "teams-authorized-cached-history.png",
+      "teams-no-contact-cached-history-hidden.png"
+    ]
+  },
+  "writeScope": "Only /tmp/sky-beta-browser.cjs and /tmp/sky-beta-browser-evidence/*; no application-source edits, commits, pushes, publication, server starts, real auth writes, provider calls or phase changes."
+}

@@ -1,408 +1,93 @@
-# SKY Studio beta setup guide
+# SKY Studio: owner actions for the one-week beta essentials sprint
 
-This guide takes you from the current unpublished checkpoint to a beta-ready deployment. Complete the steps in order. Keep the current code unpublished until the verification steps pass.
+**Status: unpublished beta; external evidence not yet reviewed. `launchReady` remains false.** This guide covers only actions that require the owner's provider access or operational/legal decisions. It does not claim that delivery, model availability, capacity, payments or recoverability has been verified.
 
-## Before you begin
+Automated checks are recorded in the beta QA report. The implementation/deployment agent handles code changes, migrations, invite-hash verification/provisioning, regression checks and the unpublished canonical checkpoint. Do not repeat those operations or rotate existing tester invites as part of this guide. Reviewed additive migrations 0015–0018 have been applied; 0018 widens three text columns for the approved lengths and adds a nullable feedback-retry hash/index, without rewriting historical feedback. The missing 10 database invite identities were provisioned, bringing the total to 25; the existing consumed binding and user/research row counts were preserved. Current-source cleanup does not erase earlier raw-code exposure in repository history. Review historical code exposure privately before widening access; rotation or revocation would affect testers and requires a separately approved transition. No invite values or credentials belong in this document.
 
-You need access to:
+## Before using a provider account
 
-- The SKY Studio Webdev project settings
-- A Resend account
-- A domain or sender address for email delivery
-- A Stripe account, if payments will be enabled during beta
-- The database provider used by the deployment
-- A real email inbox for testing
+Use the existing Manus-backed SKY project, its protected server-side secret-input/settings flow, your provider dashboards and real inboxes you control. Never paste API keys, passwords, database connection strings, endpoint credentials, owner access codes, invite codes, reset/verification tokens or webhook secrets into chat, source, frontend variables, screenshots, tickets or GitHub. If help is needed, share only a redacted error category, HTTP status, UTC timestamp, affected flow and evidence reference. Keep detailed evidence in access-controlled owner records, not public attachments.
 
-Never paste API keys, webhook secrets, passwords, or database URLs into source files, screenshots, chat messages, or GitHub.
+Do not publish, push an auto-deploying branch, enable live payments or switch the app phase while configuring providers. Provider configuration, beta queue review, app phase and website publication are separate actions.
 
-## What Manus can do versus what you must do
+## 1. Resend: verify the sender and real inbox flows
 
-### Manus can do in the project
+1. Sign in to the Resend account you control. Confirm who owns sending access and can handle delivery incidents.
+2. Add the SKY sending domain and apply exactly the DNS records Resend shows through your domain/DNS provider. Wait for Resend to show the domain verified. A limited testing sender is not proof of a production sender setup.
+3. Create a sending key with appropriate permissions. Enter it only through the protected server-side secret flow as `RESEND_API_KEY`; set `RESEND_FROM_EMAIL` to the actual approved sender. Do not send either value in chat. An earlier key was reported invalid, so key presence alone is insufficient.
+4. Ask the deployment agent to confirm that the protected values are loaded by the intended environment and email links use the approved, trusted origin. Do not change unrelated configuration or create your own checkpoint.
+5. In an explicitly designated test environment, use a real inbox you control for a new invite signup, using an authorized test invite privately. This permanently consumes/binds an invite; do not recycle it or use an existing tester's invite. Confirm the account cannot sign in before actual email verification. A sent-message UI is not delivery evidence.
+6. Check the Resend event log and the real inbox, including spam. Open the verification email, verify the address, confirm login works, then confirm the same verification link is not reusable. Record timestamps and redacted delivery evidence without exposing links or tokens.
+7. Request password recovery for that verified test account. Open the actual email, set a new password, confirm the new password works and the old password does not. Confirm reuse of the reset link fails and a previously signed-in session is rejected. Do not include either password or token in evidence.
+8. Record actual outcomes, delivery delays and failures. If delivery or recovery fails, leave the email gate open and report redacted evidence to the deployment agent; never bypass email verification to admit testers.
 
-- Implement and test the frontend, server routes, database migrations, validation, access controls, bounded queries, and local smoke/load checks.
-- Add or update server-side secret variable names and document the required values without seeing or exposing the values.
-- Run the app’s type checks, unit tests, production build, migration check, local health checks, route checks, and safe bounded concurrency tests.
-- Inspect Stripe webhook handling and idempotency in code, and prepare the exact test cases for Checkout, cancellation, refunds, donations, and duplicate events.
-- Prepare the Qwen-only integration and report whether the server has explicit `QWEN_BASE_URL` and `QWEN_MODEL` configuration. A configured variable is not proof that the provider is reachable or that a model completed a request.
-- Update this guide, legal drafts, release notes, and user-facing readiness messaging. These documents remain drafts until you or counsel approve them.
+All new accounts, including beta invites, require actual email verification. `SKY_EMAIL_VERIFICATION_REQUIRED` is not an optional safety switch or a route to silent auto-verification. Existing verified testers and consumed invite bindings must be preserved. An invite belongs to one account forever, including after closure.
 
-### You must do with the external providers
+The support inbox **colinbearrr@icloud.com** can remain on iCloud. It is not the Resend sender domain: [Resend requires a domain you own](https://resend.com/docs/dashboard/domains/introduction), and you do not own `icloud.com`. Use a verified address on your new domain or an owned sending subdomain for `RESEND_FROM_EMAIL`; keep the support inbox separate. Buying the domain alone does not verify it or fix the previously invalid Resend key.
 
-- Create or control the Resend account, verify the sender domain’s DNS records, add the server-side `RESEND_API_KEY` and `RESEND_FROM_EMAIL`, and send a real inbox test. Manus cannot claim delivery without a provider log and inbox evidence.
-- Create and verify the Stripe business/account setup, create or confirm test-mode products and amounts, add test-mode secrets server-side, register the webhook URL, and run test-card purchases, cancellations, refunds, disputes, and duplicate-event checks. Manus cannot confirm Stripe behavior without your Stripe account and evidence.
-- Confirm database-provider automated backups, retention, point-in-time recovery, and permissions. Perform an isolated restore into a disposable target; never restore over production. Manus cannot claim a provider backup was restored from app code alone.
-- Provision a reachable Qwen-compatible endpoint and model, set `QWEN_BASE_URL` and `QWEN_MODEL` as server-side secrets, and run a real focus-validation and Concierge request. The preview currently reports Qwen as unavailable when those values are missing; there is no non-Qwen fallback.
-- Keep all credentials in the provider/Webdev secret manager. Do not paste secrets into chat, frontend code, screenshots, GitHub, or this guide.
+## 2. Qwen: provide a reachable self-hosted model with identity and load evidence
 
-### Current preview interpretation
+1. Choose and control a self-hosted Qwen service reachable from the SKY server. A desktop-only `localhost` address is not reachable from the deployed app. Use an appropriately secured endpoint; never embed passwords or API keys in its URL.
+2. Confirm the exact deployed model artifacts: upstream model/revision, artifact digest or immutable identifier, quantization/adapter lineage if applicable, serving runtime version and the applicable licence. Keep the deployment manifest and evidence privately. Confirm any intended custom alias actually points to those Qwen artifacts. An alias or an API's reported model name is not provenance.
+3. Confirm the operator, hosting region, access controls, logging, retention, training use, subprocessors and incident responsibility. Do not assume any host's training policy from the Qwen family name or from self-hosting. Review what prompts/content can leave SKY and update reviewed disclosures accordingly.
+4. Enter `QWEN_BASE_URL` and `QWEN_MODEL` through protected server-side settings. If the service requires a credential, enter `QWEN_API_KEY` there too. The current integration accepts an OpenAI-compatible `/v1/chat/completions` path (a base URL or `/v1` is normalized to it). Do not provide a non-Qwen fallback. Ask the deployment agent to confirm loaded configuration without displaying values.
+5. Use designated test accounts with explicit optional AI consent and non-sensitive synthetic research. Test actual focus review, personal Concierge and paper tutor completions. For AI feedback review, obtain both article-author and feedback-writer consent. For a shared thread, obtain consent from every current member and every historical writer represented in the thread. Do not force consent; manual focus and feedback review must remain usable.
+6. Confirm a Wisp account has a partnership limit of 10 but zero AI credits and cannot obtain a usable model allowance from a Wisp+ UI gate. Model sends require Nebula, Supernova or beta credits, required consent and available service. Anonymous public Concierge content is explanatory only. Credits are not uptime or identity proof.
+7. With the operator and deployment agent, measure a bounded load against the actual service in a designated test environment. Record hardware/runtime, active/queued request limits, time window, request count and concurrency, prompt/output sizes, latency distribution, successful/failed/busy/timeout counts, recovery behavior and hosting cost. Use synthetic content and no shared-production writes or public traffic. Agree the supported beta load from these measurements, not a local HTTP smoke test.
+8. Submit redacted completion, artifact/licence and measured-load evidence for review. Keep configured, reachable and identity-verified results separate. The endpoint/model are currently not configured or verified; do not mark the Qwen gate complete until actual evidence is reviewed.
 
-If `/api/readiness` reports `qwenEndpointConfigured: false`, the preview is behaving as designed: Concierge, focus validation, feedback review, and paper tutoring may be unavailable because no explicit Qwen endpoint is configured. This is a configuration gap, not permission to reintroduce Hugging Face or a different model.
+No free, unlimited or thousands-user AI service is promised. Free Supernova for verified invite accounts is a beta plan benefit with existing credit limits, not a hosting-price or capacity claim.
 
----
+### Domain and free Qwen hosting options — checked 7 December 2026
 
-## Step 1: Save the current project state
+A domain is an address, not a Qwen server. The recommended beta architecture keeps the existing SKY website and managed database on Manus, and runs only Qwen on Oracle or another explicitly selected host. Your site domain can connect to Manus through Settings → Domains; a separate AI subdomain can point to the model host after that server exists. No custom domain is connected to this project yet, and no Oracle server has been provisioned or tested in this sprint. Do not migrate the live database or expose the raw model port while setting up a domain.
 
-1. Open the SKY Studio project in Manus.
-2. Confirm the latest local checkpoint is:
+Oracle's current [Always Free documentation](https://docs.oracle.com/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) grants 1,500 Ampere A1 OCPU-hours and 9,000 GB-hours monthly, described as **2 OCPUs and 12 GB RAM** for Always Free tenancies. Older 4-core/24 GB tutorials are not the current official allowance. A1 is CPU-based; this is not a free GPU. Provision an Always Free-eligible instance in your home region only after confirming the actual console quota and capacity. Oracle documents both out-of-host-capacity failures and possible reclamation of idle instances. Keep backups and a recovery plan; do not create artificial load to evade reclamation. The separate [US$300 trial](https://www.oracle.com/cloud/free/) expires after 30 days and must not be confused with permanent free resources.
 
-   ```text
-   b29eb4f Filter blocked community content and document beta provider checks
-   ```
+For this small CPU host, begin with a quantized, small instruction-tuned Qwen model and short, bounded responses; verify its licence and guide-only behavior, then measure it against SKY's current timeout. A model that fits in RAM is not necessarily fast enough. Start conservative, and choose the supported concurrency from actual latency tests rather than promising thousands of simultaneous users. Self-hosting avoids a per-token model-provider invoice within the free host allowance, but does not remove hardware, queue, bandwidth, availability or SKY plan-credit limits. Fine-tuning is separate work, not required to connect an initial endpoint.
 
-3. Do not publish this checkpoint yet.
-4. If the Webdev interface shows a pending local change, create or keep a checkpoint before configuring providers.
+The simplest zero-additional-server-rental alternative is Qwen on a computer you already own, using a securely authenticated endpoint reachable from the SKY backend. Your machine must stay awake and online, and you still pay electricity/network costs. Never expose an unauthenticated Ollama/model API or use an insecure public HTTP endpoint for research content.
 
-The current code has already passed:
+Another option is **Cloudflare Workers AI**, which currently offers the text-generation model [Qwen3.8-27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/). Its [free allowance is 10,000 Neurons per day](https://developers.cloudflare.com/workers-ai/platform/pricing/), shared across the account; Neurons measure compute, not a fixed number of prompts. The free plan rejects further requests once a limit is exceeded. The older Qwen3-30B-A3B-FP8 page is marked deprecated as of 20 November 2026, so do not select it based only on its continued presence in the catalog. This is an alternative to Oracle, not an unlimited service or automatic fallback. Selecting Cloudflare requires endpoint/model compatibility work, protected credentials and revised processor disclosures; the current SKY adapter is not claimed to be connected to it. No Hugging Face Inference or non-Qwen fallback is proposed.
 
-- TypeScript checking
-- 17 backend tests
-- Production build
-- Drizzle migration checking
-- Health and feed smoke tests
-- API stress testing
+## 3. Support, moderation, privacy and legal decisions
 
----
+1. Support is **colinbearrr@icloud.com**, selected by the owner on 7 December 2026 and added to the unpublished Help, Status and policy pages. Verify mailbox monitoring and name the accountable support operator, moderator and incident responder. Response expectations, moderation responsibilities and incident escalation remain unconfirmed; selecting an email address is not a successful inbox or incident test.
+2. The owner intends **worldwide access for all ages**. Current signup still requires 13+ confirmation, and the beta admission decision is awaiting clarification. All-age access includes younger children and needs qualified child/privacy/legal review, appropriate parental-consent and safety procedures, and cross-border review. An ordinary terms checkbox or optional AI consent is not a substitute. Do not silently change admission or lock out existing testers; any transition requires an explicit reviewed decision.
+3. Ask counsel to review the draft Terms, Privacy, Acceptable Use, refund/cancellation, copyright, cookie and AI notices, and processor/retention records. These are drafts, not compliance certifications. Research searches and external PDF/source links contact their hosts independently of AI consent; include these processors/connections in the review.
+4. Review separate consent boundaries: optional AI processing, optional named scalar beta events under `betaMetricsConsent`, and any future marketing consent. Manus hosting `analytics.enabled` is currently true; beta metrics opt-out does not disable hosting analytics. Confirm the hosting analytics scope and any required disclosure/consent instead of claiming no third-party analytics.
+5. Approve truthful closure/retention wording: retire identity, remove private work and invalidate sessions, while preserving published/shared contributions, teammate rows, consumed-invite tombstones and financial records. Confirm provider-backup retention and rights-request handling separately. Provider subscription cancellation is a separate follow-up, not automatic account-closure behavior.
+6. Record the decisions, counsel review scope, unresolved issues and responsible people in restricted owner records. Send only publishable approved wording and redacted evidence references to the deployment agent.
 
-## Step 2: Configure Resend email delivery
+For counsel's review, the [FTC's COPPA guidance](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions) explains the rules for covered services collecting under-13 children's personal information. The [European Commission's child-data guidance](https://commission.europa.eu/law/law-topic/data-protection/information-business-and-organisations/legal-grounds-processing-data/are-there-any-specific-safeguards-data-about-children_en) explains that applicable parental-consent thresholds for consent-based processing vary between 13 and 16 by EU Member State. These examples are not a complete worldwide legal assessment or a universal minimum-age rule.
 
-SKY uses Resend for email verification and password recovery.
+## 4. Provider backup and an isolated restore
 
-### 2.1 Create or open a Resend account
+Follow [BETA-RESTORE-DRILL.md](BETA-RESTORE-DRILL.md) with the database/deployment provider operator. Confirm the actual backup schedule, retention, recovery options and operator access; then restore a real backup to an isolated disposable copy. Keep production mail, payments, webhooks and other outbound effects disabled. Compare known records and schema state, prove the app can read the restored copy, and record timings, loss and operator sign-off. Never restore over or create drill fixtures in the shared live database. A provider settings screenshot alone is not restore proof.
 
-1. Open Resend.
-2. Create an account or sign in.
-3. Open the API keys section.
-4. Create a sending API key.
-5. Copy it once and store it in your password manager.
+Send the deployment agent a redacted evidence reference after operator review. Do not rerun the sprint's code tests, migrations or invite provisioning yourself; restored schema comparison is verification, not an instruction to mutate it.
 
-Do not put the key into GitHub or the frontend.
+## 5. Payment provider ownership and test-mode evidence
 
-### 2.2 Verify your sender domain
+Payments are optional for private testing. The current app integration accepts test-mode secrets/events only. If payments are out of scope, record that decision and keep them unavailable; do not describe a postponed payment gate as verified for live launch.
 
-For a proper beta deployment:
+1. Confirm the correct Stripe account, business/legal owner, authorized operator and payout responsibility through the provider account. Complete any provider ownership/claim steps in its protected UI. Ownership is not proved by an API key being present.
+2. If testing payments, use Stripe test mode. Put `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` only into protected server-side settings. Configure the designated test environment's `/api/stripe/webhook` with the current handled events: `checkout.session.completed`, `invoice.paid` and `customer.subscription.deleted`. The server creates price data dynamically; do not invent a price-ID requirement or change the catalog.
+3. Confirm the unchanged USD catalog with the deployment agent: Wisp $3/month (30 coins, 0 AI credits), Nebula $8/month (75 coins, 100 AI credits), Supernova $18/month (150 coins, 300 AI credits); 10/30/75 coin packs at $2/$5/$10; donation minimum $1 with no coin/plan benefit. Test entitlements on accounts chosen to avoid confusing temporary beta Supernova with paid benefits.
+4. Run designated provider test-mode checkout, renewal, portal cancellation, coin-purchase and donation cases. Record provider events and app outcomes; verify duplicate delivery does not duplicate benefits. Confirm the selected cancellation timing and what happens at the actual provider event, rather than assuming immediate or end-of-period behavior. Refunds, failed payments and disputes require reviewed provider procedures and evidence, not claims based on an event subscription alone.
+5. Review the separate account-closure/cancellation follow-up with the operator: closing SKY does not automatically cancel a provider subscription. Keep cancellation confirmation and receipts privately.
+6. Submit redacted test evidence and ownership confirmation for review. **Live payment enablement and any live test require separate explicit owner approval and necessary code/legal review.** Do not add live keys or send real charges to bypass the current test-mode guard.
 
-1. Open the Resend Domains section.
-2. Add the domain you will use for SKY email.
-3. Resend will show DNS records, normally including SPF and DKIM records.
-4. Open your domain registrar or DNS provider.
-5. Add the records exactly as Resend displays them.
-6. Return to Resend and wait for verification.
+## 6. Review beta queues; do not confuse phase with publication
 
-Use an address such as:
+After support and moderation responsibilities are assigned, use the protected owner dashboard privately to review pending focus, pending/appealed feedback, reports and beta blockers. Record review reasons and follow-up decisions; pending feedback earns no coins until approved, and approval must not duplicate its constructive-feedback reward. Keep tester research out of public evidence.
 
-```text
-no-reply@your-domain.com
-```
+Inspect activation counts only within the separate opt-in beta metrics boundary. Triage blockers by severity, assign follow-up and record unresolved provider gaps. Queue review is an operating decision, not a launch-readiness flag.
 
-If you do not have a domain yet, use Resend's permitted testing sender only for initial testing. Do not treat that as a permanent beta email setup.
+Leave the app in beta unless a phase change is explicitly approved. Changing the app to public ends temporary unpaid beta Supernova but preserves accounts/invite bindings and does not cancel paid subscriptions. **The app phase control does not publish the website.** Publication is a separate release action requiring separate approval; neither action verifies providers or makes `launchReady` true.
 
-### 2.3 Add the server-side environment variables
+## 7. Submit evidence for review; keep the release gate closed
 
-In the Webdev project's server-side environment or secrets settings, add:
+Use [BETA-EXTERNAL-VERIFICATION.md](BETA-EXTERNAL-VERIFICATION.md) to record status and private evidence references for real inbox delivery/recovery, Qwen reachability/artifact identity/load, support/moderation and legal decisions, isolated provider restore, and payment ownership/test scope. Record failures and postponed items explicitly; do not mark an item complete merely because configuration exists.
 
-```text
-RESEND_API_KEY=<your Resend API key>
-RESEND_FROM_EMAIL=SKY Studio <no-reply@your-domain.com>
-SKY_EMAIL_VERIFICATION_REQUIRED=true
-```
-
-Replace the values, but keep the variable names unchanged.
-
-The `SKY_EMAIL_VERIFICATION_REQUIRED=true` setting is recommended for beta because signup and password recovery should fail visibly if email delivery is unavailable. This avoids silently creating accounts that cannot verify their email address.
-
-### 2.4 Test signup verification
-
-After the variables are saved:
-
-1. Start or restart the preview.
-2. Open the SKY Studio authentication page.
-3. Use a real test inbox that you control.
-4. Sign up with a beta invite code.
-5. Confirm that the UI says a verification email was sent.
-6. Open the email.
-7. Click the verification link.
-8. Confirm that the account can log in after verification.
-9. Check the Resend email log for a successful delivery.
-10. Check the spam folder if the message does not appear immediately.
-
-### 2.5 Test password recovery
-
-1. Log out.
-2. Open Forgot password.
-3. Request a reset for the test account.
-4. Open the reset email.
-5. Set a new password.
-6. Log in with the new password.
-7. Try to use the same reset link again.
-8. Confirm that the second use is rejected.
-9. Confirm that previously issued sessions no longer work after the password reset.
-
-Do not continue to payment testing until this works.
-
----
-
-## Step 3: Configure Stripe test mode
-
-Only do this if you want subscriptions, coin purchases, or donations active during beta.
-
-### 3.1 Create the Stripe test-mode setup
-
-1. Open Stripe Dashboard.
-2. Turn on Test mode.
-3. Do not use live-mode keys for beta testing.
-4. Confirm that the SKY products and prices match the current application values:
-
-| Product | Price | Type |
-|---|---:|---|
-| Wisp | USD $3/month | Subscription |
-| Nebula | USD $8/month | Subscription |
-| Supernova | USD $18/month | Subscription |
-| 10 coins | USD $2 | One-time |
-| 30 coins | USD $5 | One-time |
-| 75 coins | USD $10 | One-time |
-| Donation | Minimum USD $1 | One-time |
-
-The current server creates Checkout price data dynamically, so matching product names and amounts are important even if separate Stripe price IDs are not used.
-
-### 3.2 Add Stripe server secrets
-
-In the Webdev project's server-side environment settings, add:
-
-```text
-STRIPE_SECRET_KEY=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-```
-
-Use the test-mode secret key. Do not use a key beginning with `sk_live_` during beta testing.
-
-### 3.3 Configure the webhook
-
-1. In Stripe Test mode, open Developers and Webhooks.
-2. Add an endpoint using the deployed SKY URL:
-
-   ```text
-   https://<your-SKY-domain>/api/stripe/webhook
-   ```
-
-3. Subscribe to at least these events:
-
-   ```text
-   checkout.session.completed
-   invoice.paid
-   customer.subscription.deleted
-   ```
-
-4. Copy the endpoint signing secret beginning with `whsec_`.
-5. Save it as `STRIPE_WEBHOOK_SECRET` in the Webdev project.
-6. Restart or redeploy the preview so the server receives the new secret.
-
-### 3.4 Test a coin purchase
-
-1. Create or use a verified beta account.
-2. Open the Coin shop.
-3. Select a coin pack.
-4. Use a Stripe test card, such as:
-
-   ```text
-   4242 4242 4242 4242
-   ```
-
-5. Use any future expiration date, any three-digit CVC, and a test ZIP code.
-6. Complete Checkout.
-7. Return to SKY Studio.
-8. Confirm the purchase appears in purchase history.
-9. Confirm the coin balance increases only after the webhook is processed.
-10. Send or replay the same webhook event again.
-11. Confirm that the coins are not added twice.
-
-### 3.5 Test each subscription
-
-Repeat the following for Wisp, Nebula, and Supernova:
-
-1. Open Cloud plans.
-2. Start the subscription in Stripe test mode.
-3. Return to SKY Studio.
-4. Confirm the plan name updates.
-5. Confirm the monthly coins are correct.
-6. Confirm AI credits are correct:
-   - Wisp: 0
-   - Nebula: 100
-   - Supernova: 300
-7. Confirm the appropriate plan badge appears.
-8. In Stripe test mode, cancel the subscription.
-9. Send or wait for the subscription-deleted webhook.
-10. Confirm the account loses premium access after the cancellation event is processed.
-
-### 3.6 Test donation
-
-1. Open the Coin shop.
-2. Enter an amount of at least `$1`.
-3. Complete the donation in Stripe test mode.
-4. Confirm the donation appears in purchase history.
-5. Confirm no coins or plan benefits are added.
-6. Confirm the donor heart badge is added to the account.
-
-If payments are not needed during beta, leave Stripe unconfigured. The rest of the platform can still be tested.
-
----
-
-## Step 4: Perform the database backup and restore drill
-
-This is required before claiming that backups are verified.
-
-### 4.1 Confirm backup settings
-
-In the database provider dashboard:
-
-1. Confirm automated backups are enabled.
-2. Record the retention period.
-3. Record the most recent successful backup time.
-4. Confirm who can perform a restore.
-5. Confirm whether point-in-time recovery is available.
-
-Take screenshots or export the provider's backup status for your own records, but redact database names, URLs, and credentials before sharing anything.
-
-### 4.2 Create a test fixture
-
-In the live beta environment, create only non-sensitive test data:
-
-1. A test user account.
-2. One test article.
-3. One notification.
-4. One partnership request.
-5. One draft with an autosave.
-
-Record the identifiers or titles so you can verify them after restoration.
-
-### 4.3 Restore into an isolated target
-
-1. Create a separate disposable database or restore target.
-2. Restore the latest backup into that target.
-3. Do not restore over the live database.
-4. Point a temporary local or staging copy of SKY Studio at the restored database.
-5. Run:
-
-   ```text
-   pnpm drizzle-kit check
-   pnpm check
-   pnpm test
-   ```
-
-6. Start the temporary server.
-7. Open the restored account.
-8. Confirm the test article, notification, partnership request, and draft are present.
-9. Confirm the application can read and write to the restored target.
-10. Destroy or securely erase the disposable target when finished.
-
-### 4.4 Record the result
-
-Record:
-
-- Backup timestamp
-- Restore start time
-- Restore completion time
-- Whether all fixture records were present
-- Whether migrations passed
-- Whether the application started successfully
-- Any data loss or manual repair required
-
-Only after this succeeds should the restore-drill item be marked complete.
-
----
-
-## Step 5: Check the public readiness page
-
-Open:
-
-```text
-/status
-```
-
-Confirm:
-
-- Database configuration is shown correctly.
-- Email configuration is shown correctly.
-- Stripe configuration is shown correctly if enabled.
-- The restore-drill note remains visible until you have completed the real drill.
-
-The page is intentionally conservative. A configured database is not the same as a verified backup.
-
----
-
-## Step 6: Run the final beta acceptance test
-
-Use a fresh test account and complete this sequence:
-
-1. Sign up with a beta invite code.
-2. Verify the email.
-3. Complete onboarding and set a custom focus.
-4. Confirm the initial coin grant.
-5. Validate that an obviously meaningless focus is rejected.
-6. Save a draft.
-7. Reload and restore the draft.
-8. Publish an article and confirm one coin is consumed.
-9. Open the article from another test account.
-10. Submit constructive feedback.
-11. Confirm approved feedback receives the configured reward.
-12. Send a partnership request.
-13. Accept it from the second account.
-14. Open the team page.
-15. Confirm shared Concierge access is locked for Free and available only for eligible plans.
-16. Block the other user.
-17. Confirm that their articles disappear from the feed and their feedback disappears from article detail.
-18. Report an article.
-19. Confirm the report is visible to an authorized moderator.
-20. Export an article as Markdown.
-21. Export profile data.
-22. Revoke other sessions.
-23. Request a password reset.
-24. Delete the test account only after entering the exact phrase:
-
-   ```text
-   DELETE MY ACCOUNT
-   ```
-
-25. Confirm the session is cleared and the account can no longer log in.
-
----
-
-## Step 7: Decide whether to publish
-
-Publish only when all applicable items are green:
-
-- Email verification works in a real inbox.
-- Password reset works and reset links are one-time use.
-- Stripe test payments and webhooks work, if payments are enabled.
-- Duplicate Stripe events do not duplicate entitlements.
-- The isolated restore drill succeeds.
-- `/status` reports the expected configuration.
-- The final beta acceptance test passes.
-
-If Stripe is not ready, disable or postpone payment testing rather than using live keys prematurely.
-
-If the restore drill is not ready, you may still run a private preview, but do not describe backups as verified and do not invite a broad beta group yet.
-
----
-
-## What you must do versus what Manus can do
-
-### You must do
-
-- Create or access Resend.
-- Verify the email sender domain.
-- Add provider secrets to the server-side project settings.
-- Open a real inbox and click verification/reset links.
-- Create and test Stripe Dashboard webhook configuration.
-- Run the database provider's isolated restore drill.
-- Decide when the deployment is ready to publish.
-
-### Manus can do
-
-- Modify the backend and frontend.
-- Run tests, builds, migration checks, and stress tests.
-- Verify API response behavior.
-- Add or adjust readiness checks.
-- Review logs after you configure providers.
-- Prepare a checkpoint without publishing it.
-
-Never send provider secrets in chat. If a provider test fails, share only the redacted error message, HTTP status, timestamp, and the affected flow.
+The implementation/deployment agent records automated checks in the beta QA report and prepares the unpublished checkpoint. Review that report together with actual external evidence. `launchReady` remains false until evidence is reviewed and the necessary release-gate handling is approved; do not edit a flag to make the checklist look complete. A healthy server or conservative readiness page is not launch approval. Keep auto-publication disabled and request a separate public-release decision after the evidence review.

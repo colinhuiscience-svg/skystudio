@@ -1,29 +1,118 @@
-import { CheckCircle2, ExternalLink, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 
-type Readiness = { status: string; checks?: Record<string, boolean>; note?: string };
-
+type Readiness = {
+  status: string;
+  coreStatus?: string;
+  launchReady?: boolean;
+  checks?: Record<string, boolean>;
+  externalBlockers?: string[];
+  ai?: { reachability?: string; provenance?: string };
+  note?: string;
+};
 export default function Status() {
   const [data, setData] = useState<Readiness | null>(null);
   const [loading, setLoading] = useState(true);
+  const refresh = async () => {
+    setLoading(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch("/api/readiness", {
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      setData(await response.json());
+    } catch {
+      setData({ status: "unavailable" });
+    } finally {
+      clearTimeout(timer);
+      setLoading(false);
+    }
+  };
   useEffect(() => {
-    fetch("/api/readiness")
-      .then(async response => { const body = await response.json(); setData(body); })
-      .catch(() => setData({ status: "unavailable" }))
-      .finally(() => setLoading(false));
+    void refresh();
   }, []);
-  const checks = data?.checks || {};
-  return <main className="utility-screen utility-status legal-page"><div className="legal-shell">
-    <Link href="/" className="sky-back">← Back to SKY Studio</Link>
-    <div className="sky-eyebrow">Operations / public status</div>
-    <h1 className="sky-view-title">Current service status.</h1>
-    <p className="legal-paragraph">This page reports the deployment checks SKY can verify from the running service. It does not replace a provider-level incident page or a completed restore drill.</p>
-    <section className="sky-card pad" style={{ marginTop: 24 }}>
-      <div className="sky-card-header"><h2 className="sky-card-title">{loading ? "Checking service…" : data?.status === "ready" ? "Operational checks passing" : "Some checks need attention"}</h2>{data?.status === "ready" ? <CheckCircle2 color="#2f806d" /> : <TriangleAlert color="#a86c16" />}</div>
-      <div className="sky-activity">{Object.entries(checks).map(([key, value]) => <div className="sky-activity-row" key={key}><span>{value ? <CheckCircle2 size={15} color="#2f806d" /> : <TriangleAlert size={15} color="#a86c16" />}</span><span><strong>{key.replace(/([A-Z])/g, " $1")}</strong><br /><small>{value ? "Configured" : "Not configured or not verified"}</small></span></div>)}</div>
-      {data?.note && <p className="sky-muted" style={{ marginTop: 16 }}>{data.note}</p>}
-    </section>
-    <section className="sky-card pad" style={{ marginTop: 16 }}><h2 className="sky-card-title">Support and incidents</h2><p className="legal-paragraph">For beta support, report the page, approximate time, and any reference ID shown by SKY. The final support mailbox and incident process are still pending publication by the SKY team.</p><a className="sky-text-button" href="/help">Open Help / FAQ <ExternalLink size={14} /></a></section>
-  </div></main>;
+  return (
+    <main className="utility-screen utility-status legal-page">
+      <div className="legal-shell">
+        <Link href="/" className="sky-back">
+          Back to SKY Studio
+        </Link>
+        <div className="sky-eyebrow">Operations / public status</div>
+        <h1 className="sky-view-title">Current service status.</h1>
+        <p className="legal-paragraph">
+          A running website is not proof of beta launch readiness.
+          Configuration, live provider checks, model identity, capacity and
+          restore evidence are separate.
+        </p>
+        <section className="sky-card pad">
+          <h2 className="sky-card-title">
+            {loading
+              ? "Checking service…"
+              : data?.coreStatus === "healthy"
+                ? "Core server is responding"
+                : "Service could not be confirmed"}
+          </h2>
+          <p>
+            {data?.launchReady
+              ? "Launch gates have been explicitly verified."
+              : "External launch gates are not verified. Publication remains a separate owner decision."}
+          </p>
+          <div className="sky-activity">
+            {Object.entries(data?.checks || {}).map(([key, value]) => (
+              <div className="sky-activity-row" key={key}>
+                <span>
+                  <strong>{key.replace(/([A-Z])/g, " $1")}</strong>
+                  <br />
+                  <small>
+                    {value
+                      ? "This specific check passed; it is not full provider certification."
+                      : "Missing, failed or not verified"}
+                  </small>
+                </span>
+              </div>
+            ))}
+          </div>
+          {data?.note && <p className="sky-muted">{data.note}</p>}
+          <button
+            className="sky-quiet-btn"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            Refresh checks
+          </button>
+        </section>
+        <section className="sky-card pad" style={{ marginTop: 16 }}>
+          <h2 className="sky-card-title">Manual research remains available</h2>
+          <p>
+            Once your invite account has verified email, you can save a custom
+            focus for human review, write private drafts, use Paper Desk and
+            submit feedback for human review even when Qwen is unavailable. AI
+            credits do not establish provider availability.
+          </p>
+          <p className="sky-muted">
+            Qwen reachability: {data?.ai?.reachability || "not verified"}. Model
+            provenance: {data?.ai?.provenance || "not verified"}. No alternate
+            model is used.
+          </p>
+        </section>
+        <section className="sky-card pad" style={{ marginTop: 16 }}>
+          <h2 className="sky-card-title">Beta support and incidents</h2>
+          <p>
+            Signed-in testers can send the page, task, time and severity through
+            Help. Do not send passwords, API keys, sensitive research or
+            personal participant details. Support:{" "}
+            <a href="mailto:colinbearrr@icloud.com">colinbearrr@icloud.com</a>.
+            The owner has selected this address; monitoring, response
+            expectations and the incident process still need operational
+            verification.
+          </p>
+          <Link className="sky-text-button" href="/help">
+            Open Help / FAQ
+          </Link>
+        </section>
+      </div>
+    </main>
+  );
 }

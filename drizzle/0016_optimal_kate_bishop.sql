@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `betaMetricsConsent` boolean DEFAULT false NOT NULL;
