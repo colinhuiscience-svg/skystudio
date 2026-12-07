@@ -200,10 +200,23 @@
 .site-help-contact > svg { color: var(--site-blue); }
 .site-help-contact p { margin-top: 5px; }
 .site-help-contact .site-text-link { white-space: normal; }
-.site-about-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px 28px; margin-top: 38px; }
-.site-about-grid article { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.site-team-photo { min-height: 0; aspect-ratio: 1.8 / 1; margin-bottom: 22px; border: 1px dashed #86a6a8; background: #d9e7e5; color: #3c626a; font: 600 11px/1.5 var(--font-meta); }
-.site-about-grid p { max-width: 480px; margin-top: 0; }
+.site-about-team, .site-about-development { padding-top: clamp(48px, 6vw, 76px); }
+.site-about-development { margin-top: clamp(60px, 8vw, 100px); border-top: 1px solid var(--site-rule); }
+.site-about-section-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, .65fr); gap: 24px 40px; align-items: end; }
+.site-shell .site-about-section-heading h2 { margin: 0; color: var(--site-ink); font: 500 clamp(34px, 4vw, 52px)/1.05 var(--font-display); letter-spacing: -.04em; }
+.site-shell .site-about-section-heading p { max-width: 380px; margin: 0; color: var(--site-copy); font-size: 15px; line-height: 1.65; font-weight: 450; }
+.site-about-grid.site-team-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px 24px; margin-top: 42px; }
+.site-about-grid article { min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.site-team-photo { width: min(100%, 168px); min-height: 0; aspect-ratio: 1; margin-bottom: 22px; border: 1px dashed #86a6a8; border-radius: 50%; background: #d9e7e5; color: #2d5159; font: 600 10px/1.5 var(--font-meta); }
+.site-team-grid h3 { margin: 0 0 8px; color: var(--site-ink); font: 500 23px/1.15 var(--font-display); letter-spacing: -.025em; }
+.site-team-role { margin-bottom: 9px; color: var(--site-blue); font: 700 10px/1.5 var(--font-meta); letter-spacing: .08em; text-transform: uppercase; }
+.site-about-grid p { max-width: 280px; margin: 0; }
+.site-development-timeline { list-style: none; margin: 38px 0 30px; padding: 0; border-top: 1px solid var(--site-rule); }
+.site-development-timeline li { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 24px; padding: 26px 0; border-bottom: 1px solid var(--site-rule); }
+.site-development-date { color: var(--site-copy); font: 600 11px/1.5 var(--font-meta); }
+.site-development-date span { display: block; margin-top: 6px; color: var(--site-blue); }
+.site-development-timeline h3 { margin: 0; color: var(--site-ink); font: 500 clamp(23px, 2.4vw, 30px)/1.15 var(--font-display); letter-spacing: -.025em; }
+.site-shell .site-development-timeline p { max-width: 670px; margin: 8px 0 0; color: var(--site-copy); font-size: 15px; line-height: 1.6; font-weight: 450; }
 .site-tester-layout { grid-template-columns: minmax(0, 1fr) minmax(260px, .42fr); gap: clamp(32px, 6vw, 90px); margin-top: 38px; }
 .site-tester-card, .site-tester-aside { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .site-tester-card-head { gap: 18px; padding-bottom: 26px; border-color: var(--site-rule); }
@@ -248,6 +261,7 @@
   .site-hero { grid-template-columns: 1fr; min-height: 0; gap: 48px; }
   .site-hero-copy h1 { max-width: 13ch; }
   .site-hero-panel { max-width: none; }
+  .site-about-grid.site-team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .site-story-chapter { display: block; }
   .site-story-visual { position: relative; top: auto; height: min(56vw, 440px); min-height: 300px; }
   .site-shell .site-home-feature-sequence .site-feature-row { min-height: 0; padding: 48px 0; }
@@ -297,7 +311,11 @@
   .site-event-top { margin-bottom: 32px; }
   .site-help-contact { display: grid; grid-template-columns: 20px minmax(0, 1fr); }
   .site-help-contact .site-text-link { grid-column: 2; margin-left: 0; justify-content: flex-start; }
-  .site-about-grid { grid-template-columns: 1fr; gap: 32px; }
+  .site-about-section-heading { grid-template-columns: 1fr; gap: 16px; }
+  .site-about-grid.site-team-grid { gap: 34px 18px; margin-top: 32px; }
+  .site-team-photo { margin-bottom: 17px; }
+  .site-team-grid h3 { font-size: 21px; }
+  .site-development-timeline li { grid-template-columns: 92px minmax(0, 1fr); gap: 15px; padding: 22px 0; }
   .site-tester-layout { grid-template-columns: 1fr; }
   .site-tester-aside { position: static; }
   .site-footer { grid-template-columns: 1fr 1fr; padding: 32px 20px; }

@@ -70,3 +70,9 @@
 
 - Inspected representative public, authentication, privacy, status, 404, startup and studio loading screens in Preview; checked the studio feed, Paper Desk and profile with synthetic read-only fixtures on desktop and mobile in light and dark modes. Protected owner/admin and real-account flows were not exercised. The sampled image/text contrast check is not an accessibility certification.
 - The cloud asset and Preview health endpoint returned HTTP 200; the focused studio checks found no horizontal page overflow or browser errors. TypeScript, all 17 unit tests, the production build and Git whitespace checks passed. Build warnings and pre-existing launch issues above remain unchanged. Auto-publish remains disabled.
+
+## About page refinement
+- [x] Refine the About page for SKY's four-person team with four round portrait placeholders and placeholders for each person's name, role and short biography, retaining the sky theme and existing site navigation.
+- [x] Add an accessible, responsive development timeline using the existing provisional build notes without inventing people, roles, milestones or dates. Keep the full Updates page available.
+
+About verification: a server-rendered component check confirmed four portrait/name/role/bio placeholders, a chronological eight-entry ordered timeline, provisional-date copy and the Updates link. TypeScript, all 17 existing tests, the production build, whitespace checks and Preview route/health HTTP checks passed. CSS responsive rules were reviewed in code; no browser visual or real-account test was performed in this pass.

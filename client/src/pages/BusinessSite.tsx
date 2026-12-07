@@ -110,7 +110,52 @@ function EventsPage() { return <><PageIntro eyebrow="Events / beta calendar" tit
 
 function HelpPage() { const [open, setOpen] = useState<number | null>(0); return <><PageIntro eyebrow="Help / start here" title="The answers before the first question." body="If you are new to SKY, begin with the dashboard guide after signing in. These answers cover the product model and the decisions that matter." /><section className="site-help-list">{faqs.map(([question, answer], index) => <article className={`site-faq ${open === index ? "open" : ""}`} key={question}><button onClick={() => setOpen(open === index ? null : index)} aria-expanded={open === index}><span>{question}</span>{open === index ? <X size={15} /> : <ChevronDown size={15} />}</button><div className="site-faq-answer">{open === index && <p>{answer}</p>}</div></article>)}</section><div className="site-help-contact"><HelpCircle size={19} /><div><strong>Still stuck?</strong><p>Support contact details are placeholders until the SKY team publishes its support channel.</p></div><Link className="site-text-link" href="/auth">Sign in to continue <ArrowRight size={14} /></Link></div></>; }
 
-function AboutPage() { const people = [["01", "Founder / research direction", "Placeholder for the student who shaped SKY's focus and product direction."], ["02", "Community / beta", "Placeholder for the student who will coordinate testers, feedback, and the first research rooms."], ["03", "Product / interface", "Placeholder for the student responsible for making the research loop calm, legible, and useful."], ["04", "Advisors / learning", "Placeholder for an advisor or peer reviewer who helps keep SKY honest about student needs."]]; return <><PageIntro eyebrow="About SKY / placeholder" title="Built by students who were not ready to call the work finished." body="Team photography and final biographies are placeholders until the founder supplies the people and permissions to publish them." /><section className="site-about-grid site-team-grid">{people.map(([number, role, body]) => <article key={role}><div className="site-team-photo" role="img" aria-label={`${role} photo placeholder`}><span>Team photo<br />placeholder {number}</span></div><div className="site-eyebrow">{role}</div><p>{body}</p></article>)}</section></>; }
+function AboutPage() {
+  const teamMembers = ["01", "02", "03", "04"];
+
+  return <>
+    <PageIntro
+      eyebrow="About SKY / built by students"
+      title="Built by students who were not ready to call the work finished."
+      body="SKY Studio is being shaped by a four-person team. Names, roles, portraits and biographies will be added when the team is ready to share them."
+    />
+    <section className="site-about-team" aria-labelledby="site-team-title">
+      <div className="site-about-section-heading">
+        <div>
+          <div className="site-eyebrow">The people behind SKY</div>
+          <h2 id="site-team-title">Meet the team.</h2>
+        </div>
+        <p>Four people, building a space for student research together.</p>
+      </div>
+      <div className="site-about-grid site-team-grid">
+        {teamMembers.map(number => <article key={number}>
+          <div className="site-team-photo" role="img" aria-label={`Portrait placeholder for team member ${number}`}>
+            <span>Portrait<br />placeholder</span>
+          </div>
+          <h3>Team member {number}</h3>
+          <div className="site-team-role">Role to be added</div>
+          <p>Short biography to be added.</p>
+        </article>)}
+      </div>
+    </section>
+    <section className="site-about-development" aria-labelledby="site-development-title">
+      <div className="site-about-section-heading">
+        <div>
+          <div className="site-eyebrow">The story so far</div>
+          <h2 id="site-development-title">Development timeline.</h2>
+        </div>
+        <p>Milestones follow our current build notes. Dates and details are provisional.</p>
+      </div>
+      <ol className="site-development-timeline">
+        {updates.map(item => <li key={item.version}>
+          <div className="site-development-date">{item.date}<span>{item.version}</span></div>
+          <div><h3>{item.title}</h3><p>{item.body}</p></div>
+        </li>)}
+      </ol>
+      <Link className="site-text-link" href="/updates">Read all build notes <ArrowRight size={14} /></Link>
+    </section>
+  </>;
+}
 
   function TestersPage() { const auth = trpc.auth.me.useQuery(); const status = trpc.testers.status.useQuery(undefined, { enabled: Boolean(auth.data) }); const register = trpc.testers.register.useMutation({ onSuccess: () => { status.refetch(); setMessage({ tone: "success", text: "You are on the beta waitlist. We will use your verified account email for next steps." }); }, onError: error => setMessage({ tone: "error", text: error.message.includes("TESTER_ALREADY_REGISTERED") ? "This account is already registered for beta testing." : error.message.includes("EMAIL_NOT_VERIFIED") ? "Verify your email before joining the beta." : error.message.includes("INVITE_CODE_REQUIRED") ? "A valid beta invite code is required before joining the beta." : "We could not save your registration. Please try again." }) }); const [interests, setInterests] = useState(""); const [device, setDevice] = useState(""); const [availability, setAvailability] = useState(""); const [consent, setConsent] = useState(false); const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null); const submit = (event: FormEvent) => { event.preventDefault(); register.mutate({ track: "beta", interests, device, availability, consent: true }); };
   const registration = status.data?.registration; return <><PageIntro eyebrow="Beta registry" title="Help shape the room before public deployment." body="The beta registry is for students testing the complete SKY interface. Enter a beta invite code during signup for free Supernova access throughout the beta phase." /><div className="site-tester-layout"><section className="site-tester-card"><div className="site-tester-card-head"><Rocket size={20} /><div><div className="site-eyebrow">Eligibility</div><h2>{auth.data ? status.isLoading ? "Checking your account…" : status.data?.eligibility.eligible ? `${status.data.planTier} member · eligible` : "An invite code is required" : "Sign in to check your plan"}</h2></div></div>{registration ? <div className="site-registration-success"><Check size={17} /><div><strong>Beta registration received</strong><p>You are listed for the beta track. Current status: {registration.status}.</p></div></div> : !auth.data ? <div className="site-gate"><LockKeyhole size={18} /><p>Sign in or create an account first. Beta invite accounts receive Supernova during beta.</p><Link className="site-primary-button" href="/auth">Sign in / create account <ArrowRight size={14} /></Link></div> : !status.data?.eligibility.eligible ? <div className="site-gate"><LockKeyhole size={18} /><p>{status.data?.eligibility.reason === "EMAIL_NOT_VERIFIED" ? "Verify your email to join." : "Enter a valid beta invite code during signup, verify your email, then return here to join."}</p><Link className="site-secondary-button" href="/dashboard">Open dashboard <ArrowRight size={14} /></Link></div> : <form className="site-tester-form" onSubmit={submit}><label>Device / platform<input value={device} onChange={event => setDevice(event.target.value)} placeholder="e.g. MacBook + iPhone" required /></label><label>What do you want to test?<textarea value={interests} onChange={event => setInterests(event.target.value)} placeholder="Paper Desk, partnerships, Concierge, publishing…" required /></label><label>Availability<input value={availability} onChange={event => setAvailability(event.target.value)} placeholder="e.g. two 30-minute sessions per month" required /></label><label className="site-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} required /> I agree to be contacted about beta testing.</label>{message && <div className={`site-form-message ${message.tone}`}>{message.text}</div>}<button className="site-primary-button" type="submit" disabled={register.isPending || !consent}>{register.isPending ? "Saving registration…" : "Join the beta registry"} <ArrowRight size={14} /></button></form>}</section><aside className="site-tester-aside"><div className="site-eyebrow">What beta testers get</div><ul><li><Check size={14} /> Full UI access during beta</li><li><Check size={14} /> Free Supernova for invite-code accounts</li><li><Check size={14} /> A direct feedback channel</li></ul><div className="site-rule" /><p>Accounts remain after beta. Beta-only Supernova access ends when the owner activates public deployment.</p></aside></div></>; }
