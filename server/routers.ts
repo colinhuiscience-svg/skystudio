@@ -561,6 +561,57 @@ export const appRouter = router({
       .mutation(({ ctx, input }) =>
         db.addPaperAnnotation(ctx.user.id, input.paperId, input)
       ),
+    // This capability check is chosen before the first save, never after an
+    // annotateOnce response is lost: falling back then could duplicate a mark.
+    annotationRetryReady: protectedProcedure.query(() =>
+      db.annotationRetryReady()
+    ),
+    // Separate from annotate so a new client fails closed on an old server.
+    annotateOnce: protectedProcedure
+      .input(
+        z.object({
+          operationId: z.string().uuid().regex(/^[0-9a-f-]+$/),
+          paperId: positiveId,
+          quote: z.string().trim().min(1).max(5000),
+          color: z.enum(["yellow", "green"]),
+          style: z.enum(["highlight", "underline"]).default("highlight"),
+          note: z.string().max(1000).optional(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        try {
+          return await db.addPaperAnnotationOnce(
+            ctx.user.id,
+            input.paperId,
+            input
+          );
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message === "ANNOTATION_OPERATION_CONFLICT"
+          )
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: error.message,
+              cause: error,
+            });
+          if (
+            error instanceof Error &&
+            error.message === "ANNOTATION_OPERATION_LIMIT"
+          )
+            throw new TRPCError({
+              code: "PRECONDITION_FAILED",
+              message: error.message,
+              cause: error,
+            });
+          throw error;
+        }
+      }),
+    removeAnnotation: protectedProcedure
+      .input(z.object({ id: positiveId }))
+      .mutation(({ ctx, input }) =>
+        db.removePaperAnnotation(ctx.user.id, input.id)
+      ),
     deleteAnnotation: protectedProcedure
       .input(z.object({ id: positiveId }))
       .mutation(({ ctx, input }) =>
@@ -576,6 +627,39 @@ export const appRouter = router({
       .mutation(({ ctx, input }) =>
         db.saveResearchNote(ctx.user.id, input.paperId, input.content)
       ),
+    // Separate endpoint: old servers must not silently strip a compare token.
+    noteForEdit: protectedProcedure
+      .input(z.object({ paperId: positiveId }))
+      .query(({ ctx, input }) =>
+        db.getResearchNoteForEdit(ctx.user.id, input.paperId)
+      ),
+    saveNoteConditional: protectedProcedure
+      .input(
+        z.object({
+          paperId: positiveId,
+          content: z.string().max(30000),
+          expectedContent: z.string().max(30000).nullable(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        try {
+          return await db.saveResearchNote(
+            ctx.user.id,
+            input.paperId,
+            input.content,
+            input.expectedContent
+          );
+        } catch (error) {
+          if (error instanceof Error && error.message === "NOTE_CONFLICT") {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "NOTE_CONFLICT",
+              cause: error,
+            });
+          }
+          throw error;
+        }
+      }),
     tutor: protectedProcedure
       .input(
         z.object({

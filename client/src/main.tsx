@@ -8,13 +8,16 @@ import App from "./App";
 import { startLogin } from "./const";
 import { clearPreviewSessionToken, listenForLogout } from "./lib/authSession";
 import { IS_STATIC_PREVIEW } from "./lib/staticPreview";
+import { apiFetch } from "./lib/apiFetch";
 import "./index.css";
 import "./styles/sky-foundation.css";
 import "./styles/business-upgrade.css";
 import "./styles/studio-upgrade.css";
 import "./styles/utility-upgrade.css";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: { mutations: { retry: false } },
+});
 
 const runtimeApiBase = typeof window !== "undefined"
   ? (window as Window & { __SKY_API_BASE_URL__?: string }).__SKY_API_BASE_URL__
@@ -82,48 +85,7 @@ const trpcClient = trpc.createClient({
         }
         return {};
       },
-      fetch(input, init) {
-        const request = async () => {
-          const controller = new AbortController();
-          const timeoutId = window.setTimeout(() => controller.abort(), 12000);
-          try {
-            const response = await globalThis.fetch(input, { ...(init ?? {}), credentials: "include", signal: controller.signal });
-            window.dispatchEvent(new CustomEvent("sky:network-status", { detail: "online" }));
-            return response;
-          } catch (error) {
-            if (error instanceof DOMException && error.name === "AbortError") {
-              window.dispatchEvent(new CustomEvent("sky:network-status", { detail: "slow" }));
-              throw new Error("SKY_NETWORK_TIMEOUT");
-            }
-            throw error;
-          } finally {
-            window.clearTimeout(timeoutId);
-          }
-        };
-
-        return (async () => {
-          for (let attempt = 0; attempt < 2; attempt += 1) {
-            try {
-              const response = await request();
-              const contentType = response.headers.get("content-type") || "";
-              const looksLikeHtmlFallback = contentType.includes("text/html");
-
-              // During a Preview restart, Vite can briefly answer an API request
-              // with the SPA document. Retry that transient response once so the
-              // tRPC client never tries to parse <!doctype html> as JSON.
-              if (looksLikeHtmlFallback && attempt === 0) {
-                await new Promise(resolve => window.setTimeout(resolve, 180));
-                continue;
-              }
-              return response;
-            } catch (error) {
-              if (attempt === 1) throw error;
-              await new Promise(resolve => window.setTimeout(resolve, 180));
-            }
-          }
-          throw new Error("SKY API request failed before receiving a response");
-        })();
-      },
+      fetch: apiFetch,
     }),
   ],
 });

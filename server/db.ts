@@ -16,6 +16,7 @@ import {
   moderationReports,
   notifications,
   paperAnnotations,
+  paperAnnotationOperations,
   passwordResetTokens,
   partnershipRequests,
   partnerships,
@@ -2358,6 +2359,204 @@ export async function addPaperAnnotation(
     return Number(row[0].insertId);
   });
 }
+// Keep retry records after deletion. Replays do not consume new allocations.
+export const PAPER_ANNOTATION_OPERATION_LIMIT = 100_000;
+const canonicalAnnotationOperationId =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
+
+export async function annotationRetryReady() {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  try {
+    // This checks table existence without reading any user's ledger entries.
+    await db
+      .select({ operationId: paperAnnotationOperations.operationId })
+      .from(paperAnnotationOperations)
+      .limit(0);
+    return { ready: true as const };
+  } catch (error) {
+  // Drizzle can wrap the MySQL/TiDB driver error in one or more causes.
+    // A cycle or any other error must fail closed rather than claim absence.
+    const visited = new Set<object>();
+    let cause: unknown = error;
+    while (cause && typeof cause === "object" && !visited.has(cause)) {
+      visited.add(cause);
+      const current = cause as {
+        code?: unknown;
+        errno?: unknown;
+        cause?: unknown;
+      };
+      if (current.code === "ER_NO_SUCH_TABLE" || current.errno === 1146)
+        return { ready: false as const };
+      cause = current.cause;
+    }
+    throw error;
+  }
+}
+
+export async function addPaperAnnotationOnce(
+  userId: number,
+  paperId: number,
+  input: {
+    operationId: string;
+    quote: string;
+    color: "yellow" | "green";
+    note?: string;
+    style?: "highlight" | "underline";
+  }
+) {
+  // Binary-collated keys must not admit alternative UUID spellings, even for
+  // callers that bypass the router.
+  if (
+    !input ||
+    typeof input.operationId !== "string" ||
+    !canonicalAnnotationOperationId.test(input.operationId)
+  )
+    throw new Error("ANNOTATION_OPERATION_ID_INVALID");
+  if (
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
+    !Number.isSafeInteger(paperId) ||
+    paperId <= 0 ||
+    typeof input.quote !== "string" ||
+    !input.quote.trim() ||
+    input.quote.trim().length > 5000 ||
+    !["yellow", "green"].includes(input.color) ||
+    (input.style !== undefined &&
+      !["highlight", "underline"].includes(input.style)) ||
+    (input.note !== undefined &&
+      (typeof input.note !== "string" || input.note.length > 1000))
+  )
+    throw new Error("ANNOTATION_INPUT_INVALID");
+
+  // Snapshot all values before awaiting so later caller mutation cannot make
+  // the fingerprint, key and inserted row disagree.
+  const operationId = input.operationId;
+  const quote = input.quote.trim();
+  const color = input.color;
+  const style = input.style ?? "highlight";
+  const note = input.note || null;
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  return db.transaction(async tx => {
+    // Match the existing user -> paper lock order. The user lock serializes
+    // operation IDs and quota allocations, even across different papers.
+    await lockActiveUser(tx, userId);
+    const paper = (
+      await tx
+        .select({ id: savedPapers.id })
+        .from(savedPapers)
+        .where(and(eq(savedPapers.id, paperId), eq(savedPapers.userId, userId)))
+        .limit(1)
+        .for("update")
+    )[0];
+    if (!paper) throw new Error("PAPER_NOT_FOUND");
+
+    // The array unambiguously fingerprints the exact stored values with a
+    // version tag, without retaining quote or note plaintext in the ledger.
+    const requestFingerprint = createHash("sha256")
+      .update(JSON.stringify([1, paperId, quote, color, style, note]), "utf8")
+      .digest("hex");
+    const operation = (
+      await tx
+        .select({
+          requestFingerprint: paperAnnotationOperations.requestFingerprint,
+          annotationId: paperAnnotationOperations.annotationId,
+        })
+        .from(paperAnnotationOperations)
+        .where(
+          and(
+            eq(paperAnnotationOperations.userId, userId),
+            eq(paperAnnotationOperations.operationId, operationId)
+          )
+        )
+        .limit(1)
+    )[0];
+    if (operation) {
+      if (operation.requestFingerprint !== requestFingerprint)
+        throw new Error("ANNOTATION_OPERATION_CONFLICT");
+      const annotation = (
+        await tx
+          .select({ id: paperAnnotations.id })
+          .from(paperAnnotations)
+          .where(
+            and(
+              eq(paperAnnotations.id, operation.annotationId),
+              eq(paperAnnotations.userId, userId),
+              eq(paperAnnotations.paperId, paperId)
+            )
+          )
+          .limit(1)
+      )[0];
+      return {
+        status: annotation ? ("saved" as const) : ("deleted" as const),
+        id: operation.annotationId,
+      };
+    }
+
+    const count = (
+      await tx
+        .select({ total: sql<number>`count(*)` })
+        .from(paperAnnotationOperations)
+        .where(
+          and(
+            eq(paperAnnotationOperations.userId, userId),
+            eq(paperAnnotationOperations.paperId, paperId)
+          )
+        )
+    )[0];
+    const total = Number(count?.total);
+    if (!Number.isSafeInteger(total) || total < 0)
+      throw new Error("ANNOTATION_OPERATION_COUNT_INVALID");
+    if (total >= PAPER_ANNOTATION_OPERATION_LIMIT)
+      throw new Error("ANNOTATION_OPERATION_LIMIT");
+
+    const inserted = await tx.insert(paperAnnotations).values({
+      userId,
+      paperId,
+      quote,
+      color,
+      style,
+      note,
+    });
+    const id = Number(inserted[0].insertId);
+    if (!Number.isSafeInteger(id) || id <= 0)
+      throw new Error("ANNOTATION_INSERT_RESULT_INVALID");
+    // Inserting the ledger in this transaction ensures its failure rolls back
+    // the mark instead of allowing a duplicate on retry.
+    await tx.insert(paperAnnotationOperations).values({
+      userId,
+      operationId,
+      paperId,
+      requestFingerprint,
+      annotationId: id,
+    });
+    return { status: "saved" as const, id };
+  });
+}
+
+export async function removePaperAnnotation(
+  userId: number,
+  annotationId: number
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const result = await db
+    .delete(paperAnnotations)
+    .where(
+      and(
+        eq(paperAnnotations.id, annotationId),
+        eq(paperAnnotations.userId, userId)
+      )
+    );
+  const count = result[0]?.affectedRows;
+  if (!Number.isSafeInteger(count) || count < 0)
+    throw new Error("ANNOTATION_DELETE_RESULT_INVALID");
+  return {
+    status: count ? ("removed" as const) : ("absent" as const),
+  };
+}
+
 export async function deletePaperAnnotation(
   userId: number,
   annotationId: number
@@ -2391,10 +2590,45 @@ export async function getResearchNote(userId: number, paperId: number) {
       .limit(1)
   )[0];
 }
+// Unlike the legacy read, an edit read distinguishes an unavailable database
+// from an absent note and verifies ownership before returning either state.
+export async function getResearchNoteForEdit(userId: number, paperId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  return db.transaction(async tx => {
+    await lockActiveUser(tx, userId);
+    const paper = (
+      await tx
+        .select({ id: savedPapers.id })
+        .from(savedPapers)
+        .where(and(eq(savedPapers.id, paperId), eq(savedPapers.userId, userId)))
+        .limit(1)
+        .for("update")
+    )[0];
+    if (!paper) throw new Error("PAPER_NOT_FOUND");
+    const current = (
+      await tx
+        .select({ content: researchNotes.content })
+        .from(researchNotes)
+        .where(
+          and(
+            eq(researchNotes.userId, userId),
+            eq(researchNotes.paperId, paperId)
+          )
+        )
+        .limit(1)
+        .for("update")
+    )[0];
+    return current
+      ? { exists: true as const, content: current.content }
+      : { exists: false as const };
+  });
+}
 export async function saveResearchNote(
   userId: number,
   paperId: number,
-  content: string
+  content: string,
+  expectedContent?: string | null
 ) {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
@@ -2409,6 +2643,26 @@ export async function saveResearchNote(
         .for("update")
     )[0];
     if (!paper) throw new Error("PAPER_NOT_FOUND");
+    const current = (
+      await tx
+        .select()
+        .from(researchNotes)
+        .where(
+          and(
+            eq(researchNotes.userId, userId),
+            eq(researchNotes.paperId, paperId)
+          )
+        )
+        .limit(1)
+        .for("update")
+    )[0];
+    if (expectedContent !== undefined) {
+      // A retry of content already committed is successful even with a stale
+      // expectation. Return the row unchanged, including its updatedAt.
+      if (current && current.content === content) return current;
+      if ((current?.content ?? null) !== expectedContent)
+        throw new Error("NOTE_CONFLICT");
+    }
     await tx
       .insert(researchNotes)
       .values({ userId, paperId, content })

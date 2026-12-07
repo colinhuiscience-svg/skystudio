@@ -134,6 +134,13 @@
       "when": 1796645761993,
       "tag": "0018_beta_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1796658798059,
+      "tag": "0019_paper_annotation_operations",
+      "breakpoints": true
     }
   ]
 }

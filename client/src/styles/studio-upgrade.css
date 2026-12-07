@@ -250,7 +250,10 @@ html.dark .sky-app .research-result:hover, html.dark .sky-app .research-result.a
 .sky-app .research-pdf-fallback p { font-size: 12px; }
 .sky-app .research-abstract, html.dark .sky-app .research-abstract { padding: 15px; border-color: var(--studio-line); border-radius: 5px; background: var(--studio-panel); }
 .sky-app .research-abstract p, html.dark .sky-app .research-abstract p { color: var(--studio-ink); font-size: 14px; line-height: 1.7; }
-.sky-app .research-highlight { background: #ffe57a; color: #263a3d; text-decoration: underline; text-decoration-color: #947526; text-underline-offset: 2px; }
+.sky-app .research-highlight { color: #142431; }
+.sky-app .research-highlight.yellow { background: #f6df6d; }
+.sky-app .research-highlight.green { background: #b9dcc7; }
+.sky-app .research-highlight:not(.research-underline) { text-decoration-line: none; }
 .sky-app .research-notes { gap: 10px; }
 .sky-app .research-notes .sky-textarea:not(.research-notes-input) { min-height: 90px; }
 .sky-app .research-color { min-height: 38px; border-radius: 5px; font-size: 12px; color: #294039; }

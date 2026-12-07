@@ -79,7 +79,7 @@ function NetworkStatusBanner() {
     return () => { window.removeEventListener("online", goOnline); window.removeEventListener("offline", goOffline); window.removeEventListener("sky:network-status", onNetworkStatus); };
   }, []);
   if (status === "online") return null;
-  return <div className="sky-network-banner" role="status" aria-live="polite"><strong>{status === "offline" ? "You are offline." : "The connection is taking longer than usual."}</strong><span>{status === "offline" ? "Your local edits remain on screen. Reconnect before saving, publishing, or starting Checkout." : "SKY will retry transient requests once. Keep this page open and try again when the connection settles."}</span></div>;
+  return <div className="sky-network-banner" role="status" aria-live="polite"><strong>{status === "offline" ? "You are offline." : "The connection is taking longer than usual."}</strong><span>{status === "offline" ? "Your local edits remain on screen. Reconnect before saving, publishing, or starting Checkout." : "Keep this page open and check whether your changes were saved when the connection settles."}</span></div>;
 }
 
 function CreatorWatermark() {

@@ -1,9 +1,11 @@
 import {
   boolean,
+  customType,
   int,
   longtext,
   mysqlEnum,
   mysqlTable,
+  primaryKey,
   text,
   timestamp,
   varchar,
@@ -356,6 +358,42 @@ export const paperAnnotations = mysqlTable(
       table.createdAt
     ),
     userIdx: index("paper_annotations_user_idx").on(table.userId),
+  })
+);
+
+// MySQL's varchar builder has no charset/collation option. Keep these
+// byte-sensitive identifiers independent of the database's default collation.
+const asciiBinaryVarchar = customType<{
+  data: string;
+  driverData: string;
+  config: { length: number };
+  configRequired: true;
+}>({
+  dataType(config) {
+    return `varchar(${config.length}) CHARACTER SET ascii COLLATE ascii_bin`;
+  },
+});
+
+export const paperAnnotationOperations = mysqlTable(
+  "paperAnnotationOperations",
+  {
+    userId: int("userId")
+      .notNull()
+      .references(() => users.id),
+    operationId: asciiBinaryVarchar("operationId", { length: 36 }).notNull(),
+    paperId: int("paperId")
+      .notNull()
+      .references(() => savedPapers.id, { onDelete: "cascade" }),
+    requestFingerprint: asciiBinaryVarchar("requestFingerprint", {
+      length: 64,
+    }).notNull(),
+    // Deliberately not a foreign key: annotation deletion must not erase replay state.
+    annotationId: int("annotationId").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  table => ({
+    operationPk: primaryKey({ columns: [table.userId, table.operationId] }),
+    paperIdx: index("paper_annotation_operations_paper_idx").on(table.paperId),
   })
 );
 

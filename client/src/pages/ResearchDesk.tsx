@@ -38,6 +38,59 @@ type Annotation = {
   style?: string;
   note: string | null;
 };
+type MarkInput = {
+  paperId: number;
+  quote: string;
+  color: "yellow" | "green";
+  style: "highlight" | "underline";
+  note?: string;
+};
+type AnnotationDraft = {
+  quote: string;
+  note: string;
+  color: "yellow" | "green";
+  style: "highlight" | "underline";
+  revision: number;
+};
+type MarkOperation = {
+  input: MarkInput;
+  mode: "safe" | "legacy";
+  id?: string;
+  verification: "unchecked" | "checking" | "ready" | "failed";
+  verificationAttempt: number;
+};
+type RestoreOperation = {
+  item: Annotation;
+  mode: "safe" | "legacy";
+  id?: string;
+  verification: MarkOperation["verification"];
+  verificationAttempt: number;
+};
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isPositiveId = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+const retryCapability = (value: unknown): boolean | null =>
+  isRecord(value) && typeof value.ready === "boolean" ? value.ready : null;
+const noteSnapshot = (value: unknown): string | null | undefined => {
+  if (!isRecord(value)) return undefined;
+  if (value.exists === false && !("content" in value)) return null;
+  if (value.exists === true && typeof value.content === "string")
+    return value.content;
+  return undefined;
+};
+const savedMarkResult = (
+  value: unknown
+): value is { status: "saved" | "deleted"; id: number } =>
+  isRecord(value) &&
+  (value.status === "saved" || value.status === "deleted") &&
+  isPositiveId(value.id);
+const sameMarkInput = (a: MarkInput, b: MarkInput) =>
+  a.paperId === b.paperId &&
+  a.quote === b.quote &&
+  a.color === b.color &&
+  a.style === b.style &&
+  a.note === b.note;
 type Props = {
   user: { aiProcessingConsent?: boolean; aiCredits?: number };
   showToast: (text: string) => void;
@@ -69,15 +122,29 @@ export default function ResearchDesk({
   const [active, setActive] = useState<Paper | null>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
+  const paperContextVersion = useRef(0);
   const [quote, setQuote] = useState("");
   const [color, setColor] = useState<"yellow" | "green">("yellow");
   const [style, setStyle] = useState<"highlight" | "underline">("highlight");
   const [annotationNote, setAnnotationNote] = useState("");
+  // A revision distinguishes newer edits even if their values later match.
+  const annotationDraftRevision = useRef(0);
+  const annotationDrafts = useRef(new Map<string, AnnotationDraft>());
+  const markOperations = useRef(new Map<string, MarkOperation>());
+  const [, setMarkOperationVersion] = useState(0);
+  const restoreOperations = useRef(new Map<string, RestoreOperation>());
+  const pendingDeletions = useRef(new Map<string, Annotation>());
+  const removedMarks = useRef(new Map<string, Annotation>());
   const [notes, setNotes] = useState("");
   const noteDrafts = useRef(new Map<string, string>());
+  const noteBaselines = useRef(new Map<string, string | null>());
+  const [noteReadyKey, setNoteReadyKey] = useState("");
+  const [noteConflicts, setNoteConflicts] = useState<
+    Record<string, { loaded: boolean; latest: string | null }>
+  >({});
   const [dirty, setDirty] = useState(false);
-  const [lastAddedId, setLastAddedId] = useState<number | null>(null);
-  const [lastRemoved, setLastRemoved] = useState<Annotation | null>(null);
+  const [lastAdded, setLastAdded] = useState<Annotation | null>(null);
+  const [showAllMarkSegments, setShowAllMarkSegments] = useState(false);
   const [tutorQuestion, setTutorQuestion] = useState("");
   const [tutorAnswer, setTutorAnswer] = useState("");
   const [isReading, setIsReading] = useState(false);
@@ -102,7 +169,13 @@ export default function ResearchDesk({
     { paperId: active?.id || 1 },
     { enabled: Boolean(active?.id) }
   );
-  const savedNote = trpc.research.note.useQuery(
+  const annotationRetryReady = trpc.research.annotationRetryReady.useQuery(
+    undefined,
+    {
+      retry: false,
+    }
+  );
+  const savedNote = trpc.research.noteForEdit.useQuery(
     { paperId: active?.id || 1 },
     { enabled: Boolean(active?.id) }
   );
@@ -121,34 +194,172 @@ export default function ResearchDesk({
   });
   const saveAnnotation = trpc.research.annotate.useMutation({
     onSuccess: (id, variables) => {
+      if (!isPositiveId(id)) {
+        void annotations.refetch();
+        showToast(
+          "Mark save could not be confirmed. Check saved marks before retrying; your draft remains here."
+        );
+        return;
+      }
       if (activeRef.current?.id === variables.paperId) {
-        setLastAddedId(id);
-        setQuote("");
-        setAnnotationNote("");
+        setLastAdded({ ...variables, id, note: variables.note || null });
         void annotations.refetch();
       }
       showToast("Mark saved and available after reload");
     },
-    onError: () =>
-      showToast("Mark not saved. Your selected passage remains here."),
-  });
-  const deleteAnnotation = trpc.research.deleteAnnotation.useMutation({
-    onSuccess: (_, variables) => {
-      if (lastAddedId === variables.id) setLastAddedId(null);
+    onError: () => {
       void annotations.refetch();
-      showToast("Mark removed");
+      showToast(
+        "Mark save could not be confirmed. Check saved marks before retrying; your draft remains here."
+      );
     },
-    onError: () => showToast("Mark could not be removed. Retry."),
   });
-  const saveNote = trpc.research.saveNote.useMutation();
+  const saveAnnotationOnce = trpc.research.annotateOnce.useMutation({
+    onSuccess: (result, variables) => {
+      if (!savedMarkResult(result)) {
+        showToast(
+          "Mark save could not be confirmed. Your draft is still here; retrying this same save is safe."
+        );
+        return;
+      }
+      if (activeRef.current?.id === variables.paperId) {
+        if (result.status === "saved")
+          setLastAdded({
+            ...variables,
+            id: result.id,
+            note: variables.note || null,
+          });
+        void annotations.refetch();
+      }
+      showToast(
+        result.status === "saved"
+          ? "Mark saved and available after reload"
+          : "That earlier mark was already removed; it was not recreated."
+      );
+    },
+    onError: error => {
+      void annotations.refetch();
+      showToast(
+        error.message.includes("ANNOTATION_OPERATION_LIMIT")
+          ? "This paper has reached its mark-operation limit. Existing marks remain available."
+          : "Mark save could not be confirmed. Your draft is still here; retrying this same save is safe."
+      );
+    },
+  });
+  const deleteAnnotation = trpc.research.removeAnnotation.useMutation({
+    onSuccess: (result, variables) => {
+      if (
+        !isRecord(result) ||
+        (result.status !== "removed" && result.status !== "absent")
+      ) {
+        showToast("Mark removal could not be confirmed. You can retry safely.");
+        return;
+      }
+      if (lastAdded?.id === variables.id) setLastAdded(null);
+      void annotations.refetch();
+      showToast(
+        result.status === "removed"
+          ? "Mark removed"
+          : "That mark is no longer in your saved marks."
+      );
+    },
+    onError: () =>
+      showToast("Mark removal could not be confirmed. You can retry safely."),
+  });
+  const annotationIsPending =
+    saveAnnotation.isPending || saveAnnotationOnce.isPending;
+  const saveNote = trpc.research.saveNoteConditional.useMutation();
   const tutor = trpc.research.tutor.useMutation();
   const papers = useMemo(() => (search.data || []) as Paper[], [search.data]);
+  const retryReady = annotationRetryReady.isSuccess
+    ? retryCapability(annotationRetryReady.data)
+    : null;
+  const loadedNote = savedNote.isSuccess
+    ? noteSnapshot(savedNote.data)
+    : undefined;
+  const abstractText =
+    active?.abstract || "No abstract was returned by this source.";
+  // The fallback is explicit and reversible, never a silent mark-count cutoff.
+  // User-requested rendering can still be slow at pathological scales.
+  const deferLargeMarkWork =
+    !showAllMarkSegments &&
+    (annotations.data?.length || 0) * abstractText.length > 30_000_000;
+  const markedAbstract = useMemo(
+    () =>
+      deferLargeMarkWork
+        ? []
+        : markedSegments(abstractText, annotations.data || [], quote),
+    [abstractText, annotations.data, quote, deferLargeMarkWork]
+  );
+  const deferManySegments =
+    !showAllMarkSegments && markedAbstract.length > 3000;
+  const activeKey = paperKey(active);
+  const lastRemoved = removedMarks.current.get(activeKey) || null;
+  const pendingDelete = pendingDeletions.current.get(activeKey);
+  const pendingRestore = restoreOperations.current.get(activeKey);
+  const pendingMark = markOperations.current.get(activeKey);
+  const updateDirty = () =>
+    setDirty(
+      noteDrafts.current.size > 0 ||
+        annotationDrafts.current.size > 0 ||
+        markOperations.current.size > 0 ||
+        pendingDeletions.current.size > 0 ||
+        restoreOperations.current.size > 0
+    );
+  const refreshLegacyMarks = async (
+    key: string,
+    operation: MarkOperation | RestoreOperation
+  ) => {
+    operation.verification = "checking";
+    const attempt = ++operation.verificationAttempt;
+    setMarkOperationVersion(value => value + 1);
+    const contextVersion = paperContextVersion.current;
+    try {
+      const paperId =
+        "input" in operation ? operation.input.paperId : operation.item.paperId;
+      // A query observer may be reused for a different paper while awaiting a
+      // refresh. Fetch by the explicit query key, and reject even that result
+      // if the reader was switched away and back during the request.
+      const result = await utils.research.annotations.fetch(
+        { paperId },
+        { staleTime: 0 }
+      );
+      if (
+        paperContextVersion.current !== contextVersion ||
+        operation.verificationAttempt !== attempt ||
+        paperKey(activeRef.current) !== key ||
+        activeRef.current?.id !== paperId ||
+        !Array.isArray(result) ||
+        !result.every(
+          item =>
+            isPositiveId(item.id) &&
+            item.paperId === paperId &&
+            typeof item.quote === "string"
+        )
+      )
+        throw new Error("INVALID_MARK_LIST_RESPONSE");
+      operation.verification = "ready";
+    } catch {
+      if (operation.verificationAttempt === attempt)
+        operation.verification = "failed";
+    }
+    if (
+      alive.current &&
+      (markOperations.current.get(key) === operation ||
+        restoreOperations.current.get(key) === operation)
+    )
+      setMarkOperationVersion(value => value + 1);
+  };
 
   useEffect(() => {
     const key = paperKey(active);
-    if (key && !noteDrafts.current.has(key))
-      setNotes(savedNote.data?.content || "");
-  }, [savedNote.data?.content, active?.id, active?.externalId]);
+    if (!key || !active?.id || loadedNote === undefined) return;
+    if (!noteDrafts.current.has(key)) {
+      noteBaselines.current.set(key, loadedNote);
+      setNotes(loadedNote ?? "");
+    }
+    setNoteReadyKey(key);
+  }, [loadedNote, active?.id, active?.source, active?.externalId]);
   useEffect(() => {
     onDirtyChange?.(dirty);
     const warn = (event: BeforeUnloadEvent) => {
@@ -176,36 +387,133 @@ export default function ResearchDesk({
         item.source === paper.source && item.externalId === paper.externalId
     );
     const next = (saved || paper) as Paper;
+    if (paperKey(next) === paperKey(activeRef.current)) {
+      if (!activeRef.current?.id && next.id) {
+        paperContextVersion.current++;
+        activeRef.current = next;
+        setActive(next);
+      }
+      return;
+    }
+    const previousKey = paperKey(activeRef.current);
+    const previousMark = markOperations.current.get(previousKey);
+    const previousRestore = restoreOperations.current.get(previousKey);
+    if (previousMark?.mode === "legacy") {
+      previousMark.verification = "unchecked";
+      previousMark.verificationAttempt++;
+    }
+    if (previousRestore?.mode === "legacy") {
+      previousRestore.verification = "unchecked";
+      previousRestore.verificationAttempt++;
+    }
+    paperContextVersion.current++;
     activeRef.current = next;
     tutorContextVersion.current++;
     setActive(next);
+    setShowAllMarkSegments(false);
+    setNoteReadyKey("");
     setNotes(noteDrafts.current.get(paperKey(next)) || "");
-    setQuote("");
-    setAnnotationNote("");
+    const draft = annotationDrafts.current.get(paperKey(next));
+    setQuote(draft?.quote || "");
+    setAnnotationNote(draft?.note || "");
+    if (draft) {
+      setColor(draft.color);
+      setStyle(draft.style);
+    }
     setTutorAnswer("");
-    setLastAddedId(null);
-    setLastRemoved(null);
+    setLastAdded(null);
   };
   const updateNotes = (text: string) => {
     setNotes(text);
     noteDrafts.current.set(paperKey(active), text);
     setDirty(true);
   };
+  const updateAnnotationDraft = (
+    change: Partial<Omit<AnnotationDraft, "revision">>
+  ) => {
+    const key = paperKey(activeRef.current);
+    if (!key) return;
+    const previous = annotationDrafts.current.get(key) || {
+      quote,
+      note: annotationNote,
+      color,
+      style,
+      revision: 0,
+    };
+    const next = {
+      ...previous,
+      ...change,
+      revision: ++annotationDraftRevision.current,
+    };
+    if (next.quote || next.note) annotationDrafts.current.set(key, next);
+    else annotationDrafts.current.delete(key);
+    setQuote(next.quote);
+    setAnnotationNote(next.note);
+    setColor(next.color);
+    setStyle(next.style);
+    updateDirty();
+  };
+  const loadLatestNote = async (key: string, paperId: number) => {
+    setNoteConflicts(previous => ({
+      ...previous,
+      [key]: { loaded: false, latest: null },
+    }));
+    try {
+      const latest = await utils.research.noteForEdit.fetch({ paperId });
+      const snapshot = noteSnapshot(latest);
+      if (snapshot === undefined) throw new Error("INVALID_NOTE_RESPONSE");
+      if (!alive.current) return;
+      setNoteConflicts(previous => ({
+        ...previous,
+        [key]: { loaded: true, latest: snapshot },
+      }));
+    } catch {
+      if (alive.current)
+        showToast(
+          "The latest saved notes could not be loaded. Your draft is still here."
+        );
+    }
+  };
   const persistNotes = async () => {
     if (!active?.id) return;
     const key = paperKey(active);
+    if (!noteBaselines.current.has(key) || noteConflicts[key]) {
+      showToast("Review the latest saved notes before saving this draft.");
+      return;
+    }
+    const paperId = active.id;
     const content = notes;
+    noteDrafts.current.set(key, content);
+    setDirty(true);
     try {
-      await saveNote.mutateAsync({ paperId: active.id, content });
+      const result: unknown = await saveNote.mutateAsync({
+        paperId,
+        content,
+        expectedContent: noteBaselines.current.get(key)!,
+      });
+      if (
+        !isRecord(result) ||
+        result.paperId !== paperId ||
+        result.content !== content
+      )
+        throw new Error("INVALID_NOTE_SAVE_RESPONSE");
+      noteBaselines.current.set(key, content);
       if (noteDrafts.current.get(key) === content)
         noteDrafts.current.delete(key);
-      setDirty(noteDrafts.current.size > 0);
+      updateDirty();
       void savedNote.refetch();
       showToast("Notes saved. New edits, if any, remain unsaved.");
-    } catch {
-      showToast(
-        "Notes were not saved. Retry or download a copy before leaving."
-      );
+    } catch (error) {
+      if (String(error).includes("NOTE_CONFLICT")) {
+        showToast(
+          "A newer saved note was found. Your draft has been kept for review."
+        );
+        void loadLatestNote(key, paperId);
+      } else {
+        showToast(
+          "Save could not be confirmed. Your draft remains here; check the latest notes or download a copy."
+        );
+      }
     }
   };
   const downloadNotes = () => {
@@ -233,48 +541,220 @@ export default function ResearchDesk({
       const text = selection.toString().trim();
       if (text) {
         tutorContextVersion.current++;
-        setQuote(text.slice(0, 5000));
+        updateAnnotationDraft({ quote: text.slice(0, 5000) });
         setTutorAnswer("");
       }
     }
   };
-  const addAnnotation = () => {
-    if (active?.id && quote.trim())
-      saveAnnotation.mutate({
-        paperId: active.id,
-        quote: quote.trim(),
-        color,
-        style,
-        note: annotationNote.trim() || undefined,
+  const sendMarkOperation = (key: string, operation: MarkOperation) => {
+    if (operation.mode === "legacy") operation.verification = "unchecked";
+    const currentDraft = annotationDrafts.current.get(key);
+    const currentInput: MarkInput | undefined = currentDraft && {
+      paperId: operation.input.paperId,
+      quote: currentDraft.quote.trim(),
+      color: currentDraft.color,
+      style: currentDraft.style,
+      note: currentDraft.note.trim() || undefined,
+    };
+    const revision =
+      currentInput && sameMarkInput(currentInput, operation.input)
+        ? currentDraft!.revision
+        : undefined;
+    const complete = (saved: boolean) => {
+      if (markOperations.current.get(key) === operation)
+        markOperations.current.delete(key);
+      if (
+        saved &&
+        revision !== undefined &&
+        annotationDrafts.current.get(key)?.revision === revision
+      ) {
+        annotationDrafts.current.delete(key);
+        if (alive.current && paperKey(activeRef.current) === key) {
+          setQuote("");
+          setAnnotationNote("");
+        }
+      }
+      if (alive.current) {
+        setMarkOperationVersion(value => value + 1);
+        updateDirty();
+      }
+    };
+    if (operation.mode === "safe") {
+      saveAnnotationOnce.mutate(
+        { ...operation.input, operationId: operation.id! },
+        {
+          onSuccess: result => {
+            if (savedMarkResult(result)) complete(result.status === "saved");
+          },
+        }
+      );
+    } else {
+      saveAnnotation.mutate(operation.input, {
+        onSuccess: id => {
+          if (isPositiveId(id)) complete(true);
+        },
       });
+    }
+  };
+  const addAnnotation = () => {
+    if (!active?.id || !quote.trim() || retryReady === null) return;
+    const key = paperKey(active);
+    if (
+      pendingDeletions.current.has(key) ||
+      restoreOperations.current.has(key)
+    ) {
+      showToast("Resolve the previous unconfirmed mark operation first.");
+      return;
+    }
+    const input: MarkInput = {
+      paperId: active.id,
+      quote: quote.trim(),
+      color,
+      style,
+      note: annotationNote.trim() || undefined,
+    };
+    let operation = markOperations.current.get(key);
+    if (operation && !sameMarkInput(operation.input, input)) {
+      showToast(
+        "Resolve the previous unconfirmed mark before saving this different draft."
+      );
+      return;
+    }
+    if (operation?.mode === "legacy" && operation.verification !== "ready") {
+      showToast(
+        "Refresh saved marks and check them before retrying this unprotected save."
+      );
+      return;
+    }
+    if (!operation) {
+      const mode = retryReady ? "safe" : "legacy";
+      if (mode === "safe" && !globalThis.crypto?.randomUUID) {
+        showToast("Secure mark saving is not available in this browser.");
+        return;
+      }
+      operation = {
+        input,
+        mode,
+        id: mode === "safe" ? crypto.randomUUID() : undefined,
+        verification: "unchecked",
+        verificationAttempt: 0,
+      };
+      markOperations.current.set(key, operation);
+      setMarkOperationVersion(value => value + 1);
+      updateDirty();
+    }
+    sendMarkOperation(key, operation);
   };
   const removeMark = (item: Annotation) => {
+    const key = paperKey(activeRef.current);
+    if (!key || activeRef.current?.id !== item.paperId) return;
+    const pending = pendingDeletions.current.get(key);
+    if (
+      restoreOperations.current.has(key) ||
+      (pending && pending.id !== item.id)
+    ) {
+      showToast("Resolve the previous unconfirmed mark operation first.");
+      return;
+    }
+    if (!pending) {
+      pendingDeletions.current.set(key, item);
+      setMarkOperationVersion(value => value + 1);
+      updateDirty();
+    }
     deleteAnnotation.mutate(
       { id: item.id },
       {
-        onSuccess: () => {
-          if (activeRef.current?.id === item.paperId) setLastRemoved(item);
+        onSuccess: result => {
+          if (
+            !isRecord(result) ||
+            (result.status !== "removed" && result.status !== "absent")
+          )
+            return;
+          if (pendingDeletions.current.get(key)?.id === item.id) {
+            pendingDeletions.current.delete(key);
+            removedMarks.current.set(key, item);
+            if (alive.current) {
+              setMarkOperationVersion(value => value + 1);
+              updateDirty();
+            }
+          }
         },
       }
     );
   };
   const undoRemoval = () => {
-    if (!lastRemoved || active?.id !== lastRemoved.paperId) return;
-    saveAnnotation.mutate(
-      {
-        paperId: lastRemoved.paperId,
-        quote: lastRemoved.quote,
-        color: lastRemoved.color,
-        style: lastRemoved.style === "underline" ? "underline" : "highlight",
-        note: lastRemoved.note || undefined,
-      },
-      {
-        onSuccess: () => {
-          if (alive.current && activeRef.current?.id === lastRemoved.paperId)
-            setLastRemoved(null);
-        },
+    if (
+      !lastRemoved ||
+      active?.id !== lastRemoved.paperId ||
+      retryReady === null
+    )
+      return;
+    const key = paperKey(active);
+    let operation = restoreOperations.current.get(key);
+    if (operation?.mode === "legacy" && operation.verification !== "ready") {
+      showToast(
+        "Refresh saved marks and check them before retrying this unprotected restoration."
+      );
+      return;
+    }
+    if (!operation) {
+      const mode = retryReady ? "safe" : "legacy";
+      if (mode === "safe" && !globalThis.crypto?.randomUUID) {
+        showToast("Secure mark restoration is not available in this browser.");
+        return;
       }
-    );
+      operation = {
+        item: lastRemoved,
+        mode,
+        id: mode === "safe" ? crypto.randomUUID() : undefined,
+        verification: "unchecked",
+        verificationAttempt: 0,
+      };
+      restoreOperations.current.set(key, operation);
+      setMarkOperationVersion(value => value + 1);
+      updateDirty();
+    }
+    const selectedOperation = operation;
+    if (selectedOperation.mode === "legacy")
+      selectedOperation.verification = "unchecked";
+    const item = selectedOperation.item;
+    const input = {
+      paperId: item.paperId,
+      quote: item.quote,
+      color: item.color,
+      style:
+        item.style === "underline"
+          ? ("underline" as const)
+          : ("highlight" as const),
+      note: item.note || undefined,
+    };
+    const complete = (saved: boolean) => {
+      if (restoreOperations.current.get(key) === selectedOperation)
+        restoreOperations.current.delete(key);
+      if (saved && removedMarks.current.get(key)?.id === item.id)
+        removedMarks.current.delete(key);
+      if (alive.current) {
+        setMarkOperationVersion(value => value + 1);
+        updateDirty();
+      }
+    };
+    if (selectedOperation.mode === "safe") {
+      saveAnnotationOnce.mutate(
+        { ...input, operationId: selectedOperation.id! },
+        {
+          onSuccess: result => {
+            if (!savedMarkResult(result)) return;
+            complete(result.status === "saved");
+          },
+        }
+      );
+    } else {
+      saveAnnotation.mutate(input, {
+        onSuccess: id => {
+          if (isPositiveId(id)) complete(true);
+        },
+      });
+    }
   };
   const askTutor = () => {
     if (
@@ -393,8 +873,8 @@ export default function ResearchDesk({
       </form>
       {dirty && (
         <p className="sky-consent-banner" role="status">
-          Source notes have unsaved edits. They stay in this desk while you
-          switch papers; save or download each edited paper before leaving.
+          Notes or annotation drafts have unsaved or unconfirmed changes. They
+          stay in this desk while you switch papers; save them before leaving.
         </p>
       )}
       <div className="research-layout">
@@ -459,8 +939,12 @@ export default function ResearchDesk({
             >
               <span className={sourceTone(paper.source)}>{paper.source}</span>
               <strong>{paper.title}</strong>
-              {noteDrafts.current.has(paperKey(paper as Paper)) && (
-                <small>Unsaved notes</small>
+              {(noteDrafts.current.has(paperKey(paper as Paper)) ||
+                annotationDrafts.current.has(paperKey(paper as Paper)) ||
+                markOperations.current.has(paperKey(paper as Paper)) ||
+                pendingDeletions.current.has(paperKey(paper as Paper)) ||
+                restoreOperations.current.has(paperKey(paper as Paper))) && (
+                <small>Unsaved or unconfirmed edits</small>
               )}
             </button>
           ))}
@@ -554,28 +1038,40 @@ export default function ResearchDesk({
                   </button>
                 </div>
                 <p>
-                  {markedSegments(
-                    active.abstract ||
-                      "No abstract was returned by this source.",
-                    annotations.data || [],
-                    quote
-                  ).map((segment, index) =>
-                    segment.color ? (
-                      <mark
-                        key={index}
-                        className={`research-highlight ${segment.color} ${segment.underline ? "research-underline" : ""}`}
-                      >
-                        {segment.text}
-                      </mark>
-                    ) : segment.underline ? (
-                      <span key={index} className="research-underline">
-                        {segment.text}
-                      </span>
-                    ) : (
-                      <span key={index}>{segment.text}</span>
-                    )
-                  )}
+                  {deferLargeMarkWork || deferManySegments
+                    ? abstractText
+                    : markedAbstract.map((segment, index) =>
+                        segment.color ? (
+                          <mark
+                            key={index}
+                            className={`research-highlight ${segment.color} ${segment.underline ? "research-underline" : ""}`}
+                          >
+                            {segment.text}
+                          </mark>
+                        ) : segment.underline ? (
+                          <span key={index} className="research-underline">
+                            {segment.text}
+                          </span>
+                        ) : (
+                          <span key={index}>{segment.text}</span>
+                        )
+                      )}
                 </p>
+                {(deferLargeMarkWork || deferManySegments) && (
+                  <div className="sky-consent-banner" role="status">
+                    <p>
+                      Mark display is paused for this unusually large set to
+                      keep the reader responsive. Your saved marks are
+                      unchanged.
+                    </p>
+                    <button
+                      className="sky-quiet-btn"
+                      onClick={() => setShowAllMarkSegments(true)}
+                    >
+                      Show all marks (may slow this page)
+                    </button>
+                  </div>
+                )}
                 <small className="sky-muted">
                   Marks match saved quoted text in this abstract. PDF selection
                   depends on the external reader; paste a passage if needed.
@@ -595,19 +1091,32 @@ export default function ResearchDesk({
               <label className="sky-label" htmlFor="research-notes">
                 Working notes
               </label>
+              {active.id &&
+                noteReadyKey !== paperKey(active) &&
+                !savedNote.isError &&
+                !(savedNote.isSuccess && loadedNote === undefined) && (
+                  <p role="status">Loading saved notes before editing…</p>
+                )}
               <textarea
                 id="research-notes"
                 className="sky-textarea research-notes-input"
                 value={notes}
                 maxLength={30000}
                 onChange={event => updateNotes(event.target.value)}
+                disabled={!active.id || noteReadyKey !== paperKey(active)}
                 placeholder="Claim · method · caveat · source evidence · next question"
               />
               <div className="sky-modal-actions">
                 <button
                   className="sky-quiet-btn"
                   onClick={() => void persistNotes()}
-                  disabled={!active.id || saveNote.isPending}
+                  disabled={
+                    !active.id ||
+                    saveNote.isPending ||
+                    noteReadyKey !== paperKey(active) ||
+                    loadedNote === undefined ||
+                    Boolean(noteConflicts[paperKey(active)])
+                  }
                 >
                   <Save size={14} />{" "}
                   {saveNote.isPending ? "Saving…" : "Save notes"}
@@ -616,6 +1125,74 @@ export default function ResearchDesk({
                   <Download size={14} /> Copy as file
                 </button>
               </div>
+              {active.id &&
+                (savedNote.isError ||
+                  (savedNote.isSuccess && loadedNote === undefined)) && (
+                  <p role="alert">
+                    Saved notes could not be loaded. Your draft is still here.{" "}
+                    <button
+                      className="sky-quiet-btn"
+                      onClick={() => void savedNote.refetch()}
+                    >
+                      Retry loading notes
+                    </button>
+                  </p>
+                )}
+              {noteConflicts[paperKey(active)] && (
+                <div className="sky-consent-banner" role="alert">
+                  <strong>A newer version was saved elsewhere.</strong>
+                  <p>
+                    Your draft above is unchanged. Compare it with the latest
+                    saved version before choosing what to keep.
+                  </p>
+                  {noteConflicts[paperKey(active)].loaded ? (
+                    <>
+                      <label
+                        className="sky-label"
+                        htmlFor="latest-research-notes"
+                      >
+                        Latest saved notes
+                      </label>
+                      <textarea
+                        id="latest-research-notes"
+                        className="sky-textarea"
+                        readOnly
+                        value={noteConflicts[paperKey(active)].latest ?? ""}
+                      />
+                      <p>
+                        Keeping your draft as the next version will replace the
+                        saved version only if it has not changed again.
+                      </p>
+                      <button
+                        className="sky-quiet-btn"
+                        onClick={() => {
+                          const key = paperKey(active);
+                          noteBaselines.current.set(
+                            key,
+                            noteConflicts[key].latest
+                          );
+                          setNoteConflicts(previous => {
+                            const next = { ...previous };
+                            delete next[key];
+                            return next;
+                          });
+                        }}
+                      >
+                        Keep my draft and use latest as base
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="sky-quiet-btn"
+                      onClick={() =>
+                        void loadLatestNote(paperKey(active), active.id!)
+                      }
+                    >
+                      Retry loading latest notes
+                    </button>
+                  )}
+                </div>
+              )}
               {!active.id && (
                 <p className="sky-muted">
                   Save the paper first to persist notes and marks.
@@ -625,6 +1202,25 @@ export default function ResearchDesk({
               <div className="sky-eyebrow">
                 Highlight / underline / annotate
               </div>
+              {retryReady === false && (
+                <p className="sky-muted" role="status">
+                  Retry protection is not installed yet. If a mark save cannot
+                  be confirmed, check saved marks before retrying to avoid a
+                  duplicate.
+                </p>
+              )}
+              {(annotationRetryReady.isError ||
+                (annotationRetryReady.isSuccess && retryReady === null)) && (
+                <p role="alert">
+                  Mark-saving readiness could not be checked.{" "}
+                  <button
+                    className="sky-quiet-btn"
+                    onClick={() => void annotationRetryReady.refetch()}
+                  >
+                    Retry check
+                  </button>
+                </p>
+              )}
               <textarea
                 aria-label="Selected passage for annotation"
                 className="sky-textarea"
@@ -632,7 +1228,7 @@ export default function ResearchDesk({
                 maxLength={5000}
                 onChange={event => {
                   tutorContextVersion.current++;
-                  setQuote(event.target.value);
+                  updateAnnotationDraft({ quote: event.target.value });
                   setTutorAnswer("");
                 }}
                 placeholder="Select abstract text or paste a quote…"
@@ -641,7 +1237,10 @@ export default function ResearchDesk({
                 <button
                   aria-pressed={color === "yellow"}
                   className={`research-color yellow ${color === "yellow" ? "selected" : ""}`}
-                  onClick={() => setColor("yellow")}
+                  onClick={() => {
+                    if (color !== "yellow")
+                      updateAnnotationDraft({ color: "yellow" });
+                  }}
                   type="button"
                 >
                   Finding
@@ -649,7 +1248,10 @@ export default function ResearchDesk({
                 <button
                   aria-pressed={color === "green"}
                   className={`research-color green ${color === "green" ? "selected" : ""}`}
-                  onClick={() => setColor("green")}
+                  onClick={() => {
+                    if (color !== "green")
+                      updateAnnotationDraft({ color: "green" });
+                  }}
                   type="button"
                 >
                   Method
@@ -662,7 +1264,11 @@ export default function ResearchDesk({
                 id="annotation-style"
                 className="sky-select"
                 value={style}
-                onChange={event => setStyle(event.target.value as typeof style)}
+                onChange={event => {
+                  updateAnnotationDraft({
+                    style: event.target.value as typeof style,
+                  });
+                }}
               >
                 <option value="highlight">Highlight</option>
                 <option value="underline">Underline</option>
@@ -672,7 +1278,9 @@ export default function ResearchDesk({
                 className="sky-input"
                 value={annotationNote}
                 maxLength={1000}
-                onChange={event => setAnnotationNote(event.target.value)}
+                onChange={event => {
+                  updateAnnotationDraft({ note: event.target.value });
+                }}
                 placeholder="Why does this matter?"
               />
               <button
@@ -681,23 +1289,177 @@ export default function ResearchDesk({
                 disabled={
                   !active.id ||
                   !quote.trim() ||
-                  saveAnnotation.isPending ||
+                  retryReady === null ||
+                  Boolean(pendingDelete || pendingRestore) ||
+                  (pendingMark?.mode === "legacy" &&
+                    pendingMark.verification !== "ready") ||
+                  annotationIsPending ||
                   deleteAnnotation.isPending
                 }
               >
                 <Highlighter size={14} /> Save mark
               </button>
+              {!annotationIsPending &&
+                markOperations.current.has(paperKey(active)) && (
+                  <div className="sky-consent-banner" role="status">
+                    <p>
+                      A previous mark save was not confirmed. Retry the previous
+                      attempt before saving a different draft. Your current
+                      draft will be kept.
+                    </p>
+                    <p>
+                      Previous passage:{" "}
+                      {
+                        markOperations.current.get(paperKey(active))!.input
+                          .quote
+                      }
+                    </p>
+                    {pendingMark?.mode === "legacy" && (
+                      <>
+                        <p>
+                          Refresh and check saved marks before retrying. Even a
+                          fresh list cannot rule out a late commit, so retrying
+                          may still create a duplicate.
+                        </p>
+                        <button
+                          className="sky-quiet-btn"
+                          disabled={pendingMark.verification === "checking"}
+                          onClick={() =>
+                            void refreshLegacyMarks(activeKey, pendingMark)
+                          }
+                        >
+                          {pendingMark.verification === "checking"
+                            ? "Refreshing saved marks…"
+                            : "Refresh saved marks to check"}
+                        </button>
+                        {pendingMark.verification === "ready" && (
+                          <p>
+                            Saved marks refreshed. Check the list below before
+                            deciding.
+                          </p>
+                        )}
+                        {pendingMark.verification === "failed" && (
+                          <p role="alert">
+                            Saved marks could not be refreshed. Try again before
+                            retrying.
+                          </p>
+                        )}
+                      </>
+                    )}
+                    <button
+                      className="sky-quiet-btn"
+                      disabled={
+                        pendingMark?.mode === "legacy" &&
+                        pendingMark.verification !== "ready"
+                      }
+                      onClick={() => {
+                        const key = paperKey(active);
+                        const operation = markOperations.current.get(key);
+                        if (operation) sendMarkOperation(key, operation);
+                      }}
+                    >
+                      Retry previous mark
+                    </button>
+                    <button
+                      className="sky-quiet-btn"
+                      disabled={
+                        pendingMark?.mode === "legacy" &&
+                        pendingMark.verification !== "ready"
+                      }
+                      onClick={() => {
+                        markOperations.current.delete(paperKey(active));
+                        setMarkOperationVersion(value => value + 1);
+                        updateDirty();
+                      }}
+                    >
+                      Dismiss after checking saved marks
+                    </button>
+                    <p>
+                      Dismissing loses the retry identity; a new save of the
+                      same mark may create a duplicate.
+                    </p>
+                  </div>
+                )}
+              {pendingDelete && !deleteAnnotation.isPending && (
+                <div className="sky-consent-banner" role="status">
+                  <p>
+                    Removal of “{pendingDelete.quote}” was not confirmed. Its
+                    original details are retained here even if it disappears
+                    from the saved list.
+                  </p>
+                  <button
+                    className="sky-quiet-btn"
+                    disabled={annotationIsPending}
+                    onClick={() => removeMark(pendingDelete)}
+                  >
+                    Retry mark removal
+                  </button>
+                </div>
+              )}
+              {pendingRestore && !annotationIsPending && (
+                <div className="sky-consent-banner" role="status">
+                  <p>
+                    Undo removal of “{pendingRestore.item.quote}” was not
+                    confirmed. The original mark and its note are retained for
+                    retry.
+                  </p>
+                  {pendingRestore.mode === "legacy" && (
+                    <>
+                      <p>
+                        Refresh and check saved marks before retrying. A late
+                        commit can still create a duplicate.
+                      </p>
+                      <button
+                        className="sky-quiet-btn"
+                        disabled={pendingRestore.verification === "checking"}
+                        onClick={() =>
+                          void refreshLegacyMarks(activeKey, pendingRestore)
+                        }
+                      >
+                        {pendingRestore.verification === "checking"
+                          ? "Refreshing saved marks…"
+                          : "Refresh saved marks to check"}
+                      </button>
+                      {pendingRestore.verification === "ready" && (
+                        <>
+                          <p>
+                            Saved marks refreshed. Check the list below before
+                            deciding. If the original is already there, you can
+                            stop retrying without creating another copy.
+                          </p>
+                          <button
+                            className="sky-quiet-btn"
+                            onClick={() => {
+                              restoreOperations.current.delete(activeKey);
+                              removedMarks.current.delete(activeKey);
+                              setMarkOperationVersion(value => value + 1);
+                              updateDirty();
+                            }}
+                          >
+                            I found the restored mark; stop retrying
+                          </button>
+                        </>
+                      )}
+                      {pendingRestore.verification === "failed" && (
+                        <p role="alert">
+                          Saved marks could not be refreshed. Try again before
+                          retrying.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
               <div className="sky-modal-actions">
                 <button
                   className="sky-quiet-btn"
                   disabled={
-                    !lastAddedId ||
+                    !lastAdded ||
+                    Boolean(pendingDelete || pendingRestore) ||
                     deleteAnnotation.isPending ||
-                    saveAnnotation.isPending
+                    annotationIsPending
                   }
-                  onClick={() =>
-                    lastAddedId && deleteAnnotation.mutate({ id: lastAddedId })
-                  }
+                  onClick={() => lastAdded && removeMark(lastAdded)}
                 >
                   Undo last saved mark
                 </button>
@@ -706,7 +1468,11 @@ export default function ResearchDesk({
                   disabled={
                     !lastRemoved ||
                     lastRemoved.paperId !== active.id ||
-                    saveAnnotation.isPending ||
+                    retryReady === null ||
+                    Boolean(pendingDelete) ||
+                    (pendingRestore?.mode === "legacy" &&
+                      pendingRestore.verification !== "ready") ||
+                    annotationIsPending ||
                     deleteAnnotation.isPending
                   }
                   onClick={undoRemoval}
@@ -742,7 +1508,9 @@ export default function ResearchDesk({
                         aria-label={`Delete annotation: ${item.quote}`}
                         onClick={() => removeMark(item)}
                         disabled={
-                          deleteAnnotation.isPending || saveAnnotation.isPending
+                          deleteAnnotation.isPending ||
+                          annotationIsPending ||
+                          Boolean(pendingDelete || pendingRestore)
                         }
                       >
                         <Trash2 size={13} /> Remove
