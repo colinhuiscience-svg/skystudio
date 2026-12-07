@@ -1,13 +1,13 @@
 /* SKY Studio — a quiet, dense research workspace. Scoped to the dashboard. */
 .sky-app {
   --studio-ink: #182b37;
-  --studio-muted: #3f5861;
-  --studio-page: rgba(234, 241, 239, .9);
+  --studio-muted: #2d444f;
+  --studio-page: rgba(234, 241, 239, .72);
   --studio-panel: #f7faf7;
   --studio-subtle: #e7f0ee;
   --studio-line: #bdcdcb;
   --studio-line-strong: #66848a;
-  --studio-accent: #286679;
+  --studio-accent: #1f4a5a;
   --studio-focus: #276b7c;
   --studio-button: #1c3942;
   --studio-button-text: #f4f8f5;
@@ -30,7 +30,7 @@
 html.dark .sky-app {
   --studio-ink: #e6eeed;
   --studio-muted: #bfd0d0;
-  --studio-page: rgba(19, 36, 43, .92);
+  --studio-page: rgba(12, 28, 35, .75);
   --studio-panel: #1a3038;
   --studio-subtle: #223d45;
   --studio-line: #49666b;
@@ -46,8 +46,16 @@ html.dark .sky-app {
   color-scheme: dark;
 }
 
-/* Stable workspace chrome, with the cloud image left visible behind the main surface. */
-.sky-app .sky-main { min-width: 0; background: var(--studio-page); }
+/* Paint the original photo directly here so the dark body overlay cannot obscure it twice. */
+.sky-app .sky-main {
+  min-width: 0;
+  background-color: #eaf1ef;
+  background-image: linear-gradient(var(--studio-page), var(--studio-page)), var(--sky-clouds);
+  background-position: center;
+  background-size: cover;
+  background-attachment: fixed;
+}
+html.dark .sky-app .sky-main { background-color: #13242b; }
 .sky-app .sky-sidebar {
   width: 236px; flex: 0 0 236px; height: 100svh; min-height: 0;
   overflow-y: auto; padding: 24px 14px 16px; background: #172f37;
@@ -303,8 +311,14 @@ html.dark .sky-app .sky-plan.supernova-plan .sky-benefits, html.dark .sky-app .s
 .sky-app .sky-activity-icon { background: var(--studio-mint); color: var(--studio-mint-text); }
 .sky-app .sky-empty { color: var(--studio-muted); font-size: 13px; line-height: 1.6; }
 .sky-app .sky-toast { max-width: min(440px, calc(100vw - 32px)); border: 1px solid #9bb6b9; border-radius: 5px; background: #17323a; color: #f2f7f5; box-shadow: none; animation: none; }
-.sky-studio-loading { background: #eaf1ef; color: #182b37; font-size: 14px; }
-html.dark .sky-studio-loading { background: #13242b; color: #e6eeed; }
+.sky-studio-loading {
+  background: linear-gradient(rgba(234, 241, 239, .72), rgba(234, 241, 239, .72)), var(--sky-clouds) center / cover fixed no-repeat, #eaf1ef;
+  color: #182b37; font-size: 14px;
+}
+html.dark .sky-studio-loading {
+  background: linear-gradient(rgba(12, 28, 35, .75), rgba(12, 28, 35, .75)), var(--sky-clouds) center / cover fixed no-repeat, #13242b;
+  color: #e6eeed;
+}
 .sky-studio-loading .sky-primary-btn { background: #1c3942; color: #f4f8f5; border-radius: 5px; box-shadow: none; }
 html.dark .sky-studio-loading .sky-primary-btn { background: #c4e2e5; color: #142c33; }
 .sky-studio-loading .sky-primary-btn:focus-visible { outline: 3px solid #276b7c; outline-offset: 3px; }

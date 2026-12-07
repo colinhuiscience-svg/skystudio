@@ -39,6 +39,7 @@ html.dark .utility-screen {
   --utility-success: #c8eadb;
   --utility-success-bg: #21473e;
   background-color: #13242b;
+  background-image: linear-gradient(rgba(12, 28, 35, .38), rgba(12, 28, 35, .38)), var(--sky-clouds, none);
 }
 .utility-screen :is(h1, h2, h3, p) { text-wrap: pretty; }
 .utility-screen :is(button, a, input, textarea, select):focus-visible {
@@ -248,14 +249,14 @@ html.dark .utility-screen.utility-status svg[color="#a86c16"] { color: #e6c995; 
 
 /* Existing startup timing is unchanged; only the visual treatment is quieter. */
 .sky-loading-screen.utility-loading { background-color: #cfe1e5; background-image: var(--sky-clouds, none); background-position: center; background-size: cover; color: #182b37; }
-.sky-loading-screen.utility-loading .sky-loading-atmosphere { background: rgba(234, 241, 239, .68); }
+.sky-loading-screen.utility-loading .sky-loading-atmosphere { background: rgba(234, 241, 239, .45); }
 .sky-loading-screen.utility-loading .sky-loading-stage { width: 170px; height: 160px; perspective: none; }
 .sky-loading-screen.utility-loading .sky-loading-logo { position: static; width: 145px; height: auto; border-radius: 3px; object-fit: contain; filter: none; animation: none; }
 .sky-loading-screen.utility-loading .sky-loading-status { bottom: 40px; padding: 9px 12px; border: 1px solid #a8bbbe; background: #eaf1ef; color: #334b59; font: 600 11px/1.4 var(--font-meta, monospace); letter-spacing: .1em; }
 .sky-loading-screen.utility-loading .sky-loading-shimmer { width: 6px; height: 6px; background: #24586b; animation: none; }
 .sky-loading-screen.utility-loading.is-finishing .sky-loading-stage { animation: none; opacity: 0; transition: opacity 220ms ease-out; }
 html.dark .sky-loading-screen.utility-loading { background-color: #13242b; }
-html.dark .sky-loading-screen.utility-loading .sky-loading-atmosphere { background: rgba(19, 36, 43, .72); }
+html.dark .sky-loading-screen.utility-loading .sky-loading-atmosphere { background: rgba(19, 36, 43, .58); }
 html.dark .sky-loading-screen.utility-loading .sky-loading-status { border-color: #577078; background: #13242b; color: #bed0d1; }
 html.dark .sky-loading-screen.utility-loading .sky-loading-shimmer { background: #b6dce5; }
 

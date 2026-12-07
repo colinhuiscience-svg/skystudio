@@ -1,14 +1,14 @@
 /* Public site: a quiet research room, with the cloud image retained as atmosphere. */
 .site-shell {
   --site-ink: #182b37;
-  --site-copy: #334b59;
-  --site-blue: #315f70;
+  --site-copy: #2d444f;
+  --site-blue: #1f4a5a;
   --site-rule: #aabfc0;
   --site-paper: #eaf1ef;
   --site-night: #13242b;
   color: var(--site-ink);
   background-color: var(--site-paper);
-  background-image: linear-gradient(rgba(234, 241, 239, .91), rgba(234, 241, 239, .91)), var(--sky-clouds);
+  background-image: linear-gradient(rgba(234, 241, 239, .72), rgba(234, 241, 239, .72)), var(--sky-clouds);
   background-position: center;
   background-size: cover;
   background-attachment: fixed;

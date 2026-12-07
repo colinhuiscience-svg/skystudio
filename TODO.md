@@ -62,3 +62,11 @@
 - Readiness is degraded: the Qwen endpoint/model are not configured, so Concierge, focus validation and tutor availability cannot be demonstrated. Actual signup/login, email delivery, Stripe and other live-provider flows were not exercised against real users or shared production data. The previously configured email key was reported invalid.
 - Existing release issues require a separate scoped repair: shared team Concierge does not enforce AI-processing consent; password reset does not expose the password input it submits; Wisp is advertised as having shared Concierge while its AI allowance is zero; and raw beta invite seeds already exist in tracked source/history. Agree a tester-safe migration before removing/rotating invite codes. Do not push source to public GitHub before review.
 - The JavaScript-disabled fallback is a homepage summary and RSVP link, not a full route-specific site. A separate persisted underline feature was not found. The welcome-guide modal's full focus entry/trap/restore/Escape behavior remains unverified and has a pre-existing accessibility issue. Full photographic-background contrast coverage and field/device performance targets have not been certified.
+
+## Restore the cloud theme
+- [x] Restore the existing sky-and-cloud photograph as a clearly visible background across public pages, the studio in light and dark modes, and utility/loading screens while retaining readable text, solid content/control surfaces, existing features and pages. Test the visual repair before saving a checkpoint; do not publish immediately.
+
+### Cloud restoration verification notes
+
+- Inspected representative public, authentication, privacy, status, 404, startup and studio loading screens in Preview; checked the studio feed, Paper Desk and profile with synthetic read-only fixtures on desktop and mobile in light and dark modes. Protected owner/admin and real-account flows were not exercised. The sampled image/text contrast check is not an accessibility certification.
+- The cloud asset and Preview health endpoint returned HTTP 200; the focused studio checks found no horizontal page overflow or browser errors. TypeScript, all 17 unit tests, the production build and Git whitespace checks passed. Build warnings and pre-existing launch issues above remain unchanged. Auto-publish remains disabled.
