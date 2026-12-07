@@ -1,5 +1,16 @@
 /* Utility screens share the studio's reading-room palette. All selectors are
    scoped so the public site and workspace retain their own component rules. */
+.sky-static-preview-notice {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  padding: 12px 20px;
+  background: #f6e8b4;
+  color: #273438;
+  font: 500 14px/1.5 var(--font-ui, "IBM Plex Sans", sans-serif);
+  text-align: center;
+}
+.sky-static-preview-notice ~ .site-shell .site-header { position: relative; }
 .utility-screen {
   --utility-ink: #182b37;
   --utility-muted: #334b59;

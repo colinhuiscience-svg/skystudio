@@ -163,7 +163,10 @@ function vitePluginPublicPlatformConfig(): Plugin {
       });
     },
     generateBundle() {
-      this.emitFile({ type: "asset", fileName: "api/platform/config.js", source: publicPlatformScript() });
+      const source = process.env.VITE_SKY_STATIC_PREVIEW === "true"
+        ? publicPlatformScript({})
+        : publicPlatformScript();
+      this.emitFile({ type: "asset", fileName: "api/platform/config.js", source });
     },
   };
 }

@@ -23,6 +23,7 @@ import {
 } from "react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
+import { IS_STATIC_PREVIEW } from "@/lib/staticPreview";
 
 const SkyStoryVisual = lazy(() => import("@/components/SkyStoryVisual"));
 
@@ -116,7 +117,7 @@ const updates = [
     date: "Nov 2026",
     label: "Collaboration",
     title: "Partnerships and teams",
-    body: "Students can invite peers into small research teams with plan-aware shared Concierge access.",
+    body: "Students can invite peers into two-person research teams. Team membership is free; shared Concierge requests need available credits, the required consent and an available Qwen host. Wisp has no AI credits.",
   },
   {
     version: "V4",
@@ -130,7 +131,7 @@ const updates = [
     date: "Dec 2026",
     label: "Beta",
     title: "Invite-only testing gets safer",
-    body: "Single-use beta codes, verified email, owner phase controls, bounded requests, and a beta feedback path keep private testing deliberate.",
+    body: "Single-use beta codes, required email verification, owner phase controls, bounded requests, and a beta feedback path keep private testing deliberate.",
   },
   {
     version: "V6",
@@ -158,7 +159,35 @@ const updates = [
     date: "7 Dec 2026",
     label: "Beta essentials",
     title: "Safer private testing, with launch gates still open",
-    body: "This sprint adds safer account and invite handling, recoverable draft saves, consent-aware AI paths, human focus and feedback review, scoped exports, account retirement, no-contact checks, and opt-in beta metrics. Wisp remains at zero AI credits. Automated checks are recorded in the beta QA report; real inbox delivery, Qwen reachability and artifact identity, measured capacity, provider restore, payments and legal review still need external evidence. This is an unpublished build note, not a launch certification.",
+    body: "This sprint adds safer account and invite handling, recoverable draft saves, consent-aware AI paths, human focus and feedback review, scoped exports, account retirement, no-contact checks, and opt-in beta metrics. Wisp remains at zero AI credits. Real inbox delivery, Qwen reachability and artifact identity, measured capacity, provider restore, payments and legal review still need external evidence. These beta build notes are not a launch certification.",
+  },
+  {
+    version: "V10",
+    date: "7 Dec 2026",
+    label: "Writing",
+    title: "Drafts and publication are more recoverable",
+    body: "Private drafts save in order and can be restored from revisions. Publication retries preserve the approved version if confirmation is lost, without charging a second publishing coin. Notes, highlights and underlines persist in Paper Desk, with removal and undo controls.",
+  },
+  {
+    version: "V11",
+    date: "7 Dec 2026",
+    label: "Community safety",
+    title: "Review, privacy and account controls",
+    body: "Focus and feedback can be saved for human review when AI is unavailable or consent is absent; feedback includes an appeal path. Owner queues bring focus, feedback, reports and beta blockers together. No-contact checks, private exports and account-retirement safeguards have been strengthened.",
+  },
+  {
+    version: "V12",
+    date: "7 Dec 2026",
+    label: "AI and collaboration",
+    title: "Consent stays central to the Concierge",
+    body: "Optional AI processing remains Qwen-only. Feedback review requires consent from the article author and feedback writer; shared team context requires consent from current members and historical writers. AI requests remain subject to credits, authorization and a working Qwen host, which has not yet been verified.",
+  },
+  {
+    version: "V13",
+    date: "7 Dec 2026",
+    label: "Beta access",
+    title: "The beta remains 13+",
+    body: "The owner confirmed that beta signup continues to require users to be 13 or older. Worldwide access is the intended scope; all-age access is a longer-term goal subject to legal review. Email delivery, Qwen, support operations, privacy, payments and production capacity still require separate verification before launch.",
   },
 ];
 
@@ -231,7 +260,10 @@ function PublicHeader({ page }: { page: Page }) {
   return (
     <header className="site-header">
       <Link href="/" className="site-logo" aria-label="SKY Studio home">
-        <img src="/sky-butler-logo.png" alt="SKY cloud served by a butler" />
+        <img
+          src={`${import.meta.env.BASE_URL}sky-butler-logo.png`}
+          alt="SKY cloud served by a butler"
+        />
         <span>
           <strong>
             SKY STUDIO <b className="site-beta-indicator">BETA</b>
@@ -274,12 +306,20 @@ function PublicHeader({ page }: { page: Page }) {
         </Link>
       </nav>
       <div className="site-header-actions">
-        <Link className="site-signin" href="/auth">
-          Sign in
-        </Link>
-        <Link className="site-header-cta" href="/auth">
-          Enter SKY <ArrowRight size={14} />
-        </Link>
+        {IS_STATIC_PREVIEW ? (
+          <Link className="site-header-cta" href="/auth">
+            Preview limitations <ArrowRight size={14} />
+          </Link>
+        ) : (
+          <>
+            <Link className="site-signin" href="/auth">
+              Sign in
+            </Link>
+            <Link className="site-header-cta" href="/auth">
+              Enter SKY <ArrowRight size={14} />
+            </Link>
+          </>
+        )}
       </div>
     </header>
   );
@@ -290,14 +330,17 @@ function PublicFooter() {
     <footer className="site-footer">
       <div>
         <Link className="site-logo" href="/">
-          <img src="/sky-butler-logo.png" alt="SKY cloud served by a butler" />
+          <img
+            src={`${import.meta.env.BASE_URL}sky-butler-logo.png`}
+            alt="SKY cloud served by a butler"
+          />
           <span>
             <small>Studio / research</small>
           </span>
         </Link>
         <p>A feedback studio for student research-in-progress.</p>
         <div className="sky-creator-watermark">
-          <img src="/chui-watermark.jpg" alt="" />
+          <img src={`${import.meta.env.BASE_URL}chui-watermark.jpg`} alt="" />
           <span>UI made by Colin Hui</span>
         </div>
       </div>
@@ -349,7 +392,10 @@ function HomePage() {
           </p>
           <div className="site-hero-actions">
             <Link className="site-primary-button" href="/auth">
-              Create your workspace <ArrowRight size={15} />
+              {IS_STATIC_PREVIEW
+                ? "Account access unavailable here"
+                : "Create your workspace"}{" "}
+              <ArrowRight size={15} />
             </Link>
             <Link className="site-secondary-button" href="/features">
               See how SKY works
@@ -391,7 +437,8 @@ function HomePage() {
         <span>Built by students before the formal lab</span>
         <span>Articles · papers · teams · feedback</span>
         <Link href="/testers">
-          Join the beta registry <ArrowRight size={13} />
+          {IS_STATIC_PREVIEW ? "About beta testing" : "Join the beta registry"}{" "}
+          <ArrowRight size={13} />
         </Link>
       </section>
       <section
@@ -434,12 +481,15 @@ function HomePage() {
         </div>
         <div>
           <p>
-            The business site explains the product and gives the community a
-            front door. Sign in once and the same account takes you into the SKY
-            research dashboard.
+            {IS_STATIC_PREVIEW
+              ? "This public static preview explains the product. The research dashboard and account access are unavailable on GitHub Pages."
+              : "The business site explains the product and gives the community a front door. Sign in once and the same account takes you into the SKY research dashboard."}
           </p>
           <Link className="site-text-link" href="/dashboard">
-            Open the dashboard <ArrowRight size={14} />
+            {IS_STATIC_PREVIEW
+              ? "About dashboard access"
+              : "Open the dashboard"}{" "}
+            <ArrowRight size={14} />
           </Link>
         </div>
       </section>
@@ -489,7 +539,10 @@ function FeaturesPage() {
           host.
         </p>
         <Link className="site-text-link" href="/auth">
-          See the studio plans after sign-in <ArrowRight size={14} />
+          {IS_STATIC_PREVIEW
+            ? "About account access"
+            : "See the studio plans after sign-in"}{" "}
+          <ArrowRight size={14} />
         </Link>
       </section>
     </>
@@ -538,7 +591,10 @@ function PricingPage() {
               <strong>{allowance}</strong>
               <br />
               <Link className="site-text-link" href="/auth">
-                Choose after sign in <ArrowRight size={14} />
+                {IS_STATIC_PREVIEW
+                  ? "Account access unavailable here"
+                  : "Choose after sign in"}{" "}
+                <ArrowRight size={14} />
               </Link>
             </div>
           </article>
@@ -757,7 +813,9 @@ function AboutPage() {
 }
 
 function TestersPage() {
-  const auth = trpc.auth.me.useQuery();
+  const auth = trpc.auth.me.useQuery(undefined, {
+    enabled: !IS_STATIC_PREVIEW,
+  });
   const status = trpc.testers.status.useQuery(undefined, {
     enabled: Boolean(auth.data),
   });
@@ -805,7 +863,11 @@ function TestersPage() {
       <PageIntro
         eyebrow="Beta registry"
         title="Help shape the room before public deployment."
-        body="Enter a beta invite during signup and verify your actual email address to join private testing with free Supernova during the beta phase. An invite binds to one account forever; it does not replace email verification or promise available, free or unlimited AI service."
+        body={
+          IS_STATIC_PREVIEW
+            ? "This public static preview cannot accept beta registrations, account credentials or invite codes. Actual beta access requires an eligible account, a beta invitation and verified email on a separate server-backed SKY deployment."
+            : "Enter a beta invite during signup and verify your actual email address to join private testing with free Supernova during the beta phase. An invite binds to one account forever; it does not replace email verification or promise available, free or unlimited AI service."
+        }
       />
       <div className="site-tester-layout">
         <section className="site-tester-card">
@@ -814,13 +876,15 @@ function TestersPage() {
             <div>
               <div className="site-eyebrow">Eligibility</div>
               <h2>
-                {auth.data
-                  ? status.isLoading
-                    ? "Checking your account…"
-                    : status.data?.eligibility.eligible
-                      ? `${status.data.planTier} member · eligible`
-                      : "Verified email and an invite are required"
-                  : "Sign in to check your account"}
+                {IS_STATIC_PREVIEW
+                  ? "Account access is unavailable here"
+                  : auth.data
+                    ? status.isLoading
+                      ? "Checking your account…"
+                      : status.data?.eligibility.eligible
+                        ? `${status.data.planTier} member · eligible`
+                        : "Verified email and an invite are required"
+                    : "Sign in to check your account"}
               </h2>
             </div>
           </div>
@@ -839,11 +903,15 @@ function TestersPage() {
             <div className="site-gate">
               <LockKeyhole size={18} />
               <p>
-                Sign in or create an account first. New beta invite accounts
-                must verify their email before accessing the studio.
+                {IS_STATIC_PREVIEW
+                  ? "Registration and account sign-in are disabled in this public static preview. Do not enter an invite code or password here."
+                  : "Sign in or create an account first. New beta invite accounts must verify their email before accessing the studio."}
               </p>
               <Link className="site-primary-button" href="/auth">
-                Sign in / create account <ArrowRight size={14} />
+                {IS_STATIC_PREVIEW
+                  ? "About preview limitations"
+                  : "Sign in / create account"}{" "}
+                <ArrowRight size={14} />
               </Link>
             </div>
           ) : !status.data?.eligibility.eligible ? (

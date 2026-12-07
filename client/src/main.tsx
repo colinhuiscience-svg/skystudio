@@ -7,6 +7,7 @@ import superjson from "superjson";
 import App from "./App";
 import { startLogin } from "./const";
 import { clearPreviewSessionToken, listenForLogout } from "./lib/authSession";
+import { IS_STATIC_PREVIEW } from "./lib/staticPreview";
 import "./index.css";
 import "./styles/sky-foundation.css";
 import "./styles/business-upgrade.css";
@@ -33,7 +34,7 @@ const redirectToLoginIfUnauthorized = (error: unknown) => {
   startLogin();
 };
 
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && !IS_STATIC_PREVIEW) {
   listenForLogout(() => {
     clearPreviewSessionToken();
     if (window.location.pathname !== "/auth") window.location.assign("/auth");
