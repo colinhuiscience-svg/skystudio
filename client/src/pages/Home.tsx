@@ -8,6 +8,7 @@ import {
   CircleHelp,
   Coins,
   Compass,
+  ConciergeBell,
   FilePlus2,
   Gift,
   Heart,
@@ -27,7 +28,6 @@ import {
   ThumbsUp,
   UserRound,
   Users,
-  WandSparkles,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -110,7 +110,7 @@ const navItems: Array<{ id: View; label: string; icon: typeof Compass }> = [
   { id: "feed", label: "Research feed", icon: Compass },
   { id: "write", label: "Write an article", icon: FilePlus2 },
   { id: "research", label: "Paper desk", icon: Search },
-  { id: "concierge", label: "AI Concierge", icon: WandSparkles },
+  { id: "concierge", label: "AI Concierge", icon: ConciergeBell },
   { id: "library", label: "My library", icon: BookOpen },
   { id: "teams", label: "Partnerships", icon: Users },
   { id: "plans", label: "Cloud plans", icon: Sparkles },
@@ -643,7 +643,7 @@ function FeedView({
               className="sky-primary-btn"
               onClick={() => setView("concierge")}
             >
-              <Sparkles size={14} /> Open Concierge
+              <ConciergeBell size={14} /> Open Concierge
             </button>
           </div>
           <div className="sky-card sky-rail-card">
@@ -739,7 +739,7 @@ function ConciergeView({
           </p>
         </div>
         <Badge tone="mint">
-          <Sparkles size={12} />{" "}
+          <ConciergeBell size={12} />{" "}
           {send.isPending ? "thinking…" : `${creditsLeft} credits left`}
         </Badge>
       </div>

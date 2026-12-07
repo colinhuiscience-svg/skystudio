@@ -54,7 +54,10 @@ export default function BetaDialog({
       }}
     >
       <DialogPortal>
-        <DialogOverlay className="sky-modal-backdrop" style={{ zIndex: 50 }} />
+        <DialogOverlay
+          className="sky-modal-backdrop sky-studio-dialog-backdrop"
+          style={{ zIndex: 50 }}
+        />
         <BetaDialogContent contentRef={contentRef} title={title}>
           {children}
         </BetaDialogContent>
@@ -76,7 +79,7 @@ function BetaDialogContent({
   return (
     <DialogPrimitive.Content
       ref={contentRef}
-      className="sky-modal"
+      className="sky-modal sky-studio-dialog"
       aria-describedby={undefined}
       style={{
         position: "fixed",

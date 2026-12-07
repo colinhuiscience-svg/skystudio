@@ -2,11 +2,10 @@ import {
   ArrowRight,
   CheckCircle2,
   Cloud,
+  ConciergeBell,
   LoaderCircle,
   LockKeyhole,
-  MessageCircle,
   ShieldCheck,
-  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -798,7 +797,7 @@ export default function Auth() {
             <Users size={14} /> Student-first community
           </span>
           <span>
-            <Sparkles size={14} /> Qwen Concierge, when configured
+            <ConciergeBell size={14} /> Qwen Concierge, when configured
           </span>
         </div>
         <div className="sky-auth-note">
@@ -823,7 +822,7 @@ export default function Auth() {
         aria-expanded={conciergeOpen}
         aria-controls="auth-concierge-panel"
       >
-        <MessageCircle size={17} />
+        <ConciergeBell size={17} />
         <span>Concierge</span>
       </button>
       {conciergeOpen && (

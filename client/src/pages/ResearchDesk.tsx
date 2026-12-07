@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Check,
+  ConciergeBell,
   Copy,
   Download,
   ExternalLink,
@@ -9,7 +10,6 @@ import {
   NotebookPen,
   Save,
   Search,
-  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
@@ -779,7 +779,7 @@ export default function ResearchDesk({
                   (user.aiCredits ?? 0) < 1
                 }
               >
-                <Sparkles size={14} />{" "}
+                <ConciergeBell size={14} />{" "}
                 {tutor.isPending ? "Thinking…" : "Explain selected passage"}
               </button>
               {tutorAnswer && (

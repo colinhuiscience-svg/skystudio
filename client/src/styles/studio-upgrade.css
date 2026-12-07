@@ -1,5 +1,6 @@
 /* SKY Studio — a quiet, dense research workspace. Scoped to the dashboard. */
-.sky-app {
+/* Radix dialogs are portaled to body, so they need the same local tokens. */
+.sky-app, .sky-studio-dialog {
   --studio-ink: #182b37;
   --studio-muted: #2d444f;
   --studio-page: rgba(234, 241, 239, .72);
@@ -27,7 +28,7 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-html.dark .sky-app {
+html.dark .sky-app, html.dark .sky-studio-dialog {
   --studio-ink: #e6eeed;
   --studio-muted: #bfd0d0;
   --studio-page: rgba(12, 28, 35, .75);
@@ -304,6 +305,40 @@ html.dark .sky-app .sky-plan.supernova-plan .sky-benefits, html.dark .sky-app .s
 .sky-app .sky-guide-progress span.active { background: var(--studio-accent); }
 .sky-app .sky-guide-label, .sky-app .sky-guide-step { color: var(--studio-muted); }
 .sky-app .sky-guide-step strong { color: var(--studio-ink); }
+
+/* The portaled modal is not a descendant of .sky-app. Keep its surfaces,
+   labels and controls paired with the same tokens as the workspace. */
+.sky-studio-dialog-backdrop { background: rgba(8, 21, 26, .68); backdrop-filter: none; }
+.sky-studio-dialog.sky-modal { max-height: min(90svh, 760px); overflow-y: auto; border: 1px solid var(--studio-line-strong); border-radius: 6px; background: var(--studio-panel); color: var(--studio-ink); box-shadow: 0 12px 28px rgba(0, 0, 0, .2); }
+:is(.sky-studio-dialog, html.dark .sky-studio-dialog) h2 { color: var(--studio-ink); font-family: var(--font-display); line-height: 1.15; }
+:is(.sky-studio-dialog, html.dark .sky-studio-dialog) p { color: var(--studio-muted); font-size: 13px; line-height: 1.6; }
+:is(.sky-studio-dialog, html.dark .sky-studio-dialog) :is(.sky-label, .sky-muted, .sky-activity-row, .sky-guide-label, .sky-guide-step) { color: var(--studio-muted); }
+:is(.sky-studio-dialog, html.dark .sky-studio-dialog) :is(.sky-eyebrow, .sky-guide-progress span.active) { color: var(--studio-accent); }
+:is(.sky-studio-dialog, html.dark .sky-studio-dialog) :is(.sky-activity-row strong, .sky-guide-step strong, .sky-toggle) { color: var(--studio-ink); }
+.sky-studio-dialog .sky-toggle { align-items: flex-start; font-size: 13px; line-height: 1.5; }
+.sky-studio-dialog .sky-toggle input { margin-top: 4px; accent-color: var(--studio-accent); }
+.sky-studio-dialog .sky-input + .sky-toggle { margin-top: 10px; }
+.sky-studio-dialog .sky-activity-icon { background: var(--studio-mint); color: var(--studio-mint-text); }
+.sky-studio-dialog .sky-rule, .sky-studio-dialog .sky-modal-actions { border-color: var(--studio-line); }
+.sky-studio-dialog .sky-modal-actions { flex-wrap: wrap; }
+.sky-studio-dialog .sky-guide-progress span { flex: 1; width: auto; background: var(--studio-line); }
+.sky-studio-dialog .sky-guide-progress span.active { background: var(--studio-accent); }
+:is(.sky-studio-dialog, html.dark .sky-studio-dialog) :is(.sky-input, .sky-textarea, .sky-select) { max-width: 100%; border: 1px solid var(--studio-line-strong); border-radius: 5px; background: var(--studio-panel); color: var(--studio-ink); font-size: 13px; }
+.sky-studio-dialog :is(.sky-input, .sky-textarea) { padding: 11px 12px; line-height: 1.55; }
+:is(.sky-studio-dialog, html.dark .sky-studio-dialog) :is(.sky-input, .sky-textarea)::placeholder { color: var(--studio-muted); opacity: 1; }
+.sky-studio-dialog :is(button, a, input, textarea, select):focus-visible { outline: 3px solid var(--studio-focus); outline-offset: 3px; }
+.sky-studio-dialog :is(.sky-primary-btn, .sky-quiet-btn, .sky-icon-button) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; border: 1px solid transparent; border-radius: 5px; box-shadow: none; font-size: 12px; line-height: 1.35; text-align: center; }
+.sky-studio-dialog .sky-primary-btn { background: var(--studio-button); color: var(--studio-button-text); }
+.sky-studio-dialog .sky-primary-btn:hover { background: #345763; color: #fff; transform: none; box-shadow: none; }
+html.dark .sky-studio-dialog .sky-primary-btn:hover { background: #e1f1ef; color: #142c33; }
+.sky-studio-dialog :is(.sky-quiet-btn, .sky-icon-button) { background: var(--studio-panel); border-color: var(--studio-line-strong); color: var(--studio-ink); }
+.sky-studio-dialog :is(.sky-quiet-btn, .sky-icon-button):hover { background: var(--studio-subtle); border-color: var(--studio-accent); color: var(--studio-ink); transform: none; }
+.sky-studio-dialog .sky-icon-button { width: 38px; padding: 0; }
+.sky-studio-dialog button:disabled { cursor: not-allowed; opacity: .65; }
+.sky-studio-dialog :is(.sky-primary-btn, .sky-quiet-btn, .sky-icon-button):disabled { background: #dce6e3; border-color: #9cb0af; color: #455c5e; opacity: 1; }
+html.dark .sky-studio-dialog :is(.sky-primary-btn, .sky-quiet-btn, .sky-icon-button):disabled { background: #30484d; border-color: #637d80; color: #c4d3d1; opacity: 1; }
+html.dark .sky-app .sky-intentional-error { background: #4b2928; border-color: #b97c70; color: #ffd2c6; }
+
 .sky-app .sky-reward { background: var(--studio-mint); color: var(--studio-mint-text); border-radius: 5px; }
 .sky-app .sky-popover { max-width: calc(100vw - 30px); border-color: var(--studio-line-strong); border-radius: 6px; background: var(--studio-panel); color: var(--studio-ink); box-shadow: 0 8px 20px rgba(0, 0, 0, .12); }
 .sky-app .sky-popover p, .sky-app .sky-activity-row { color: var(--studio-muted); }
@@ -372,14 +407,16 @@ html.dark .sky-studio-loading .sky-primary-btn:focus-visible { outline-color: #b
   .sky-app .sky-article-score { margin: 0; text-align: left; }
   .sky-app .sky-card.pad, .sky-app .sky-rail-card { padding: 16px; }
   .sky-app .sky-detail-header > div:first-child { justify-content: flex-start !important; }
-  .sky-app .sky-modal, .sky-app .sky-guide-card { padding: 20px; }
-  .sky-app .sky-guide-nav { flex-wrap: wrap; }
+  .sky-app .sky-modal, .sky-app .sky-guide-card, .sky-studio-dialog.sky-modal { padding: 20px; }
+  .sky-app .sky-guide-nav, .sky-studio-dialog .sky-guide-nav { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sky-app *, .sky-app *::before, .sky-app *::after { animation: none !important; transition: none !important; }
-  .sky-app button:active { transform: none; }
+  .sky-app *, .sky-app *::before, .sky-app *::after,
+  .sky-studio-dialog *, .sky-studio-dialog *::before, .sky-studio-dialog *::after { animation: none !important; transition: none !important; }
+  .sky-app button:active, .sky-studio-dialog button:active { transform: none; }
 }
 @media (forced-colors: active) {
-  .sky-app :is(button, a, input, textarea, select, [role="button"]):focus-visible { outline: 3px solid Highlight; }
+  .sky-app :is(button, a, input, textarea, select, [role="button"]):focus-visible,
+  .sky-studio-dialog :is(button, a, input, textarea, select, [role="button"]):focus-visible { outline: 3px solid Highlight; }
   .sky-app .sky-nav-item.active, .sky-app .research-color.selected, .sky-app .sky-team-item.active { outline: 2px solid Highlight; outline-offset: -2px; }
 }

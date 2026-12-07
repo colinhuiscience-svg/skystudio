@@ -57,7 +57,7 @@
 .site-header-cta:hover, .site-primary-button:hover { color: #edf3f1; background: #294652; transform: none; box-shadow: none; }
 .site-secondary-button { background: rgba(234, 241, 239, .76); border-color: #93abad; color: var(--site-ink); }
 .site-secondary-button:hover { background: #dce9e7; border-color: var(--site-ink); transform: none; }
-.site-secondary-button:disabled { opacity: .55; cursor: not-allowed; }
+.site-secondary-button:disabled { background: #dce7e5; border-color: #9aadae; color: #455c63; opacity: 1; cursor: not-allowed; }
 .site-text-link { color: var(--site-ink); font-size: 13px; font-weight: 700; text-decoration: underline; text-decoration-color: #91acad; text-underline-offset: 5px; }
 .site-text-link:hover { color: var(--site-blue); }
 .site-menu-button { color: var(--site-ink); min-width: 44px; min-height: 44px; }

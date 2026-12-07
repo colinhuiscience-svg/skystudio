@@ -368,8 +368,10 @@ describe("beta supporting UI regression contracts", () => {
     );
     expect(dialog).toMatch(/<Dialog\s+open\s+modal/);
     expect(dialog).toContain("DialogPrimitive.Content");
-    expect(dialog).toContain('className="sky-modal"');
-    expect(dialog).toContain('className="sky-modal-backdrop"');
+    expect(dialog).toContain('className="sky-modal sky-studio-dialog"');
+    expect(dialog).toContain(
+      'className="sky-modal-backdrop sky-studio-dialog-backdrop"'
+    );
     expect(dialog).toContain("DialogTitle");
     expect(dialog).not.toContain("onOpenAutoFocus=");
     expect(dialog).not.toContain("onCloseAutoFocus=");

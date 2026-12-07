@@ -4,12 +4,12 @@ import {
   Check,
   ChevronDown,
   Cloud,
+  ConciergeBell,
   HelpCircle,
   Layers3,
   LockKeyhole,
   Menu,
   Rocket,
-  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -74,7 +74,7 @@ const featureGroups = [
     ],
   },
   {
-    icon: Sparkles,
+    icon: ConciergeBell,
     eyebrow: "02 / Think",
     title: "A coach that keeps your thinking yours.",
     body: "When available, the optional guide-only Concierge helps narrow questions, stress-test methods, and identify the next test. The Qwen-only endpoint and model are not configured or verified yet; manual research remains available.",
