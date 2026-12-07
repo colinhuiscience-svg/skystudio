@@ -82,10 +82,12 @@ describe("SKY plan and provider boundaries", () => {
     expect(db.testerEligibility("free", new Date(), 7).eligible).toBe(true);
   });
 
-  it("uses Qwen in the default provider configuration", async () => {
+  it("uses Qwen only when explicitly configured and never exposes a fallback", async () => {
     const ai = await import("./ai");
-    expect(ai.conciergeProviderStatus().provider).toBe("qwen-self-hosted");
-    expect(ai.conciergeProviderStatus().isQwenConfigured).toBe(true);
+    const status = ai.conciergeProviderStatus();
+    expect(status.provider).toBe("qwen-self-hosted");
+    expect(status.fallbackModel).toBeNull();
+    expect(status.isQwenConfigured).toBe(Boolean(process.env.QWEN_BASE_URL && process.env.QWEN_MODEL));
   });
   it("keeps the published article list public for cross-user feed loading", async () => {
     const caller = appRouter.createCaller({ user: null, req: {} as never, res: {} as never });

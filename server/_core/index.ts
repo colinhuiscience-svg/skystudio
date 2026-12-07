@@ -5,6 +5,7 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
+import { conciergeProviderStatus } from "../ai";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { handleStripeWebhook } from "../stripe";
@@ -44,9 +45,10 @@ async function startServer() {
   });
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
   app.get("/api/readiness", (_req, res) => {
-    const checks = { databaseConfigured: Boolean(process.env.DATABASE_URL), emailConfigured: Boolean(process.env.RESEND_API_KEY), stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY), backupDrillDocumented: true };
-    const ready = checks.databaseConfigured && checks.emailConfigured;
-    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "degraded", checks, note: checks.backupDrillDocumented ? "Backup restore drill must be verified with the deployment provider before beta." : undefined });
+    const qwen = conciergeProviderStatus();
+    const checks = { databaseConfigured: Boolean(process.env.DATABASE_URL), emailConfigured: Boolean(process.env.RESEND_API_KEY), stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY), qwenEndpointConfigured: qwen.endpointConfigured, qwenModelConfigured: qwen.modelConfigured, qwenModelIsQwen: qwen.isQwenConfigured, backupDrillDocumented: true };
+    const ready = checks.databaseConfigured && checks.emailConfigured && checks.qwenEndpointConfigured && checks.qwenModelIsQwen;
+    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "degraded", checks, ai: { provider: qwen.provider, model: qwen.primaryModel, fallbackModel: null, note: qwen.isQwenConfigured ? "Qwen-only provider configuration is present; endpoint reachability still requires a live request." : "Qwen-only Concierge is not configured in this preview. Set QWEN_BASE_URL and QWEN_MODEL server-side; no fallback model is used." }, note: checks.backupDrillDocumented ? "Backup restore drill must be verified with the deployment provider before beta." : undefined });
   });
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());

@@ -1,9 +1,10 @@
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
-const QWEN_URL = process.env.QWEN_BASE_URL || process.env.OLLAMA_BASE_URL || "http://ollama:11434/v1/chat/completions";
+const EXPLICIT_QWEN_URL = process.env.QWEN_BASE_URL || process.env.OLLAMA_BASE_URL;
+const QWEN_URL = EXPLICIT_QWEN_URL || "http://ollama:11434/v1/chat/completions";
 const QWEN_MODEL = process.env.QWEN_MODEL || process.env.OLLAMA_MODEL || "sky-qwen-guide";
 
 export function conciergeProviderStatus() {
-  return { provider: "qwen-self-hosted", primaryModel: QWEN_MODEL, endpoint: QWEN_URL, fallbackModel: null, isQwenConfigured: QWEN_MODEL.toLowerCase().includes("qwen") };
+  return { provider: "qwen-self-hosted", primaryModel: QWEN_MODEL, endpointConfigured: Boolean(EXPLICIT_QWEN_URL), modelConfigured: Boolean(process.env.QWEN_MODEL || process.env.OLLAMA_MODEL), fallbackModel: null, isQwenConfigured: Boolean(EXPLICIT_QWEN_URL && (process.env.QWEN_MODEL || process.env.OLLAMA_MODEL)?.toLowerCase().includes("qwen")) };
 }
 
 async function callQwen(messages: ChatMessage[], maxTokens: number) {

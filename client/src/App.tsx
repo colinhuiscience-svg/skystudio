@@ -64,6 +64,10 @@ function NetworkStatusBanner() {
   return <div className="sky-network-banner" role="status" aria-live="polite"><strong>{status === "offline" ? "You are offline." : "The connection is taking longer than usual."}</strong><span>{status === "offline" ? "Your local edits remain on screen. Reconnect before saving, publishing, or starting Checkout." : "SKY will retry transient requests once. Keep this page open and try again when the connection settles."}</span></div>;
 }
 
+function CreatorWatermark() {
+  return <div className="sky-creator-watermark" aria-label="UI made by Colin Hui"><img src="/chui-watermark.jpg" alt="" /><span>UI made by Colin Hui</span></div>;
+}
+
 function App() {
   const [isBooting, setIsBooting] = useState(true);
   if (isBooting) return <LoadingScreen onComplete={() => setIsBooting(false)} />;
@@ -74,6 +78,7 @@ function App() {
           <Toaster />
           <NetworkStatusBanner />
           <Router />
+          <CreatorWatermark />
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

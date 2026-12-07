@@ -83,7 +83,7 @@ export async function getUserById(id: number) { const db = await getDb(); if (!d
 
 function parseTags(tags: string | null) { try { return tags ? JSON.parse(tags) as string[] : []; } catch { return tags ? tags.split(",").map(tag => tag.trim()).filter(Boolean) : []; } }
 function mapArticle(row: any, feedbackCount = 0) {
-  return { id: row.article.id, title: row.article.title, excerpt: row.article.abstract || row.article.body.slice(0, 180), body: row.article.body, focus: row.article.focus, tags: parseTags(row.article.tags), author: row.user?.name || "SKY student", initials: (row.user?.name || "SS").split(" ").map((part: string) => part[0]).join("").slice(0, 2).toUpperCase(), authorId: row.article.authorId, time: row.article.publishedAt || row.article.createdAt, feedback: Number(feedbackCount), score: row.article.status === "published" ? 88 : 0, status: row.article.status };
+  return { id: row.article.id, title: row.article.title, excerpt: row.article.abstract || row.article.body.slice(0, 180), body: row.article.body, focus: row.article.focus, tags: parseTags(row.article.tags), author: row.user?.name || "SKY student", initials: (row.user?.name || "SS").split(" ").map((part: string) => part[0]).join("").slice(0, 2).toUpperCase(), authorId: row.article.authorId, authorDecoration: row.user?.profileDecoration || null, authorAccent: row.user?.profileAccent || null, time: row.article.publishedAt || row.article.createdAt, feedback: Number(feedbackCount), score: row.article.status === "published" ? 88 : 0, status: row.article.status };
 }
 
 async function getBlockedUserIds(viewerId?: number) {
@@ -95,7 +95,7 @@ async function getBlockedUserIds(viewerId?: number) {
 
 export async function listPublishedArticles(viewerId?: number) {
   const db = await getDb(); if (!db) return [];
-  const rows = await db.select({ article: articles, user: users }).from(articles).innerJoin(users, eq(articles.authorId, users.id)).where(eq(articles.status, "published")).orderBy(desc(articles.publishedAt), desc(articles.createdAt));
+  const rows = await db.select({ article: articles, user: users }).from(articles).innerJoin(users, eq(articles.authorId, users.id)).where(eq(articles.status, "published")).orderBy(desc(articles.publishedAt), desc(articles.createdAt)).limit(200);
   const blockedIds = await getBlockedUserIds(viewerId);
   const visibleRows = rows.filter(row => !blockedIds.has(row.article.authorId));
   const feedbackRows = await db.select({ articleId: feedback.articleId, authorId: feedback.authorId }).from(feedback).where(eq(feedback.status, "approved"));
@@ -113,15 +113,15 @@ export async function getArticleById(id: number, viewerId?: number) {
   if (!rows[0]) return undefined;
   const blockedIds = await getBlockedUserIds(viewerId);
   if (blockedIds.has(rows[0].article.authorId)) return undefined;
-  const feedbackRows = await db.select({ item: feedback, user: users }).from(feedback).innerJoin(users, eq(feedback.authorId, users.id)).where(and(eq(feedback.articleId, id), eq(feedback.status, "approved"))).orderBy(desc(feedback.createdAt));
+  const feedbackRows = await db.select({ item: feedback, user: users }).from(feedback).innerJoin(users, eq(feedback.authorId, users.id)).where(and(eq(feedback.articleId, id), eq(feedback.status, "approved"))).orderBy(desc(feedback.createdAt)).limit(100);
   const visibleFeedbackRows = feedbackRows.filter(row => !blockedIds.has(row.item.authorId));
   const authorBadges = await getUserBadges(rows[0].article.authorId);
-  const feedbackWithBadges = await Promise.all(visibleFeedbackRows.map(async row => ({ id: row.item.id, author: row.user.name || "SKY student", authorBadges: await getUserBadges(row.item.authorId), body: row.item.body, aiReason: row.item.aiReason, reward: row.item.rewardAmount })));
+  const feedbackWithBadges = await Promise.all(visibleFeedbackRows.map(async row => ({ id: row.item.id, author: row.user.name || "SKY student", authorDecoration: row.user.profileDecoration || null, authorAccent: row.user.profileAccent || null, authorBadges: await getUserBadges(row.item.authorId), body: row.item.body, aiReason: row.item.aiReason, reward: row.item.rewardAmount })));
   return { ...mapArticle(rows[0], visibleFeedbackRows.length), authorBadges, feedback: feedbackWithBadges };
 }
 
 export async function listUserDrafts(userId: number) { const db = await getDb(); if (!db) return []; return db.select().from(articles).where(and(eq(articles.authorId, userId), eq(articles.status, "draft"))).orderBy(desc(articles.updatedAt)); }
-export async function listUserArticles(userId: number) { const db = await getDb(); if (!db) return []; return db.select().from(articles).where(eq(articles.authorId, userId)).orderBy(desc(articles.updatedAt)); }
+export async function listUserArticles(userId: number) { const db = await getDb(); if (!db) return []; return db.select().from(articles).where(eq(articles.authorId, userId)).orderBy(desc(articles.updatedAt)).limit(200); }
 export async function listArticleRevisions(userId: number, articleId: number) { const db = await getDb(); if (!db) return []; return db.select().from(articleRevisions).where(and(eq(articleRevisions.authorId, userId), eq(articleRevisions.articleId, articleId))).orderBy(desc(articleRevisions.createdAt)).limit(20); }
 export async function exportArticleMarkdown(userId: number, articleId: number) { const db = await getDb(); if (!db) throw new Error("Database is not available"); const row = (await db.select().from(articles).where(and(eq(articles.id, articleId), eq(articles.authorId, userId))).limit(1))[0]; if (!row) throw new Error("ARTICLE_NOT_FOUND"); const tags = parseTags(row.tags); return `# ${row.title}\n\n**Focus:** ${row.focus}\n\n${row.abstract ? `> ${row.abstract}\n\n` : ""}${row.body}\n\n${tags.length ? `\nTags: ${tags.map(tag => `#${tag}`).join(" ")}\n` : ""}`; }
 export async function exportProfile(userId: number) { const [user, articlesOwned, notes, transactions] = await Promise.all([getUserById(userId), listUserArticles(userId), listTransactions(userId), listSavedPapers(userId)]); return { exportedAt: new Date().toISOString(), profile: user ? { id: user.id, name: user.name, email: user.email, focus: user.focus, bio: user.profileBio, planTier: user.planTier, createdAt: user.createdAt } : null, articles: articlesOwned, savedPapers: notes, transactions }; }
@@ -238,6 +238,7 @@ export async function listSavedPapers(userId: number) { const db = await getDb()
 export async function getSavedPaper(userId: number, paperId: number) { const db = await getDb(); if (!db) return undefined; return (await db.select().from(savedPapers).where(and(eq(savedPapers.id, paperId), eq(savedPapers.userId, userId))).limit(1))[0]; }
 export async function listPaperAnnotations(userId: number, paperId: number) { const db = await getDb(); if (!db) return []; return db.select().from(paperAnnotations).where(and(eq(paperAnnotations.userId, userId), eq(paperAnnotations.paperId, paperId))).orderBy(desc(paperAnnotations.createdAt)); }
 export async function addPaperAnnotation(userId: number, paperId: number, input: { quote: string; color: "yellow" | "green"; note?: string }) { const db = await getDb(); if (!db) throw new Error("Database is not available"); const paper = await getSavedPaper(userId, paperId); if (!paper) throw new Error("PAPER_NOT_FOUND"); const row = await db.insert(paperAnnotations).values({ userId, paperId, quote: input.quote, color: input.color, note: input.note || null }); return Number(row[0].insertId); }
+export async function deletePaperAnnotation(userId: number, annotationId: number) { const db = await getDb(); if (!db) throw new Error("Database is not available"); const result = await db.delete(paperAnnotations).where(and(eq(paperAnnotations.id, annotationId), eq(paperAnnotations.userId, userId))); if (!result[0].affectedRows) throw new Error("ANNOTATION_NOT_FOUND"); return { success: true }; }
 export async function getResearchNote(userId: number, paperId: number) { const db = await getDb(); if (!db) return undefined; return (await db.select().from(researchNotes).where(and(eq(researchNotes.userId, userId), eq(researchNotes.paperId, paperId))).limit(1))[0]; }
 export async function saveResearchNote(userId: number, paperId: number, content: string) { const db = await getDb(); if (!db) throw new Error("Database is not available"); const paper = await getSavedPaper(userId, paperId); if (!paper) throw new Error("PAPER_NOT_FOUND"); await db.insert(researchNotes).values({ userId, paperId, content }).onDuplicateKeyUpdate({ set: { content, updatedAt: new Date() } }); return getResearchNote(userId, paperId); }
 export async function setAiProcessingConsent(userId: number, consent: boolean) { const db = await getDb(); if (!db) throw new Error("Database is not available"); await db.update(users).set({ aiProcessingConsent: consent }).where(eq(users.id, userId)); return getUserById(userId); }
@@ -275,7 +276,18 @@ export async function fulfillPurchase(sessionId: string, eventId: string, type: 
     else if (customerId) await tx.update(users).set({ stripeCustomerId: customerId }).where(eq(users.id, userId));
   });
 }
-export async function updateProfile(userId: number, input: { name?: string; profileBio?: string; notificationsEnabled?: boolean; aiProcessingConsent?: boolean; focus?: string; focusValidated?: boolean; focusValidationNote?: string }) { const db = await getDb(); if (!db) throw new Error("Database is not available"); await db.update(users).set(input).where(eq(users.id, userId)); return getUserById(userId); }
+const PROFILE_DECORATIONS = new Set(["cloud", "constellation", "orbit"]);
+const PROFILE_ACCENTS = new Set(["sky", "mint", "gold"]);
+export async function updateProfile(userId: number, input: { name?: string; profileBio?: string; notificationsEnabled?: boolean; aiProcessingConsent?: boolean; focus?: string; focusValidated?: boolean; focusValidationNote?: string; profileDecoration?: string | null; profileAccent?: string | null }) {
+  const db = await getDb(); if (!db) throw new Error("Database is not available");
+  const user = await getUserById(userId); if (!user) throw new Error("USER_NOT_FOUND");
+  if (input.profileDecoration !== undefined || input.profileAccent !== undefined) {
+    if (!user.premium || user.planTier !== "supernova") throw new Error("PROFILE_CUSTOMIZATION_PLAN_REQUIRED");
+    if (input.profileDecoration !== undefined && input.profileDecoration !== null && !PROFILE_DECORATIONS.has(input.profileDecoration)) throw new Error("PROFILE_DECORATION_INVALID");
+    if (input.profileAccent !== undefined && input.profileAccent !== null && !PROFILE_ACCENTS.has(input.profileAccent)) throw new Error("PROFILE_ACCENT_INVALID");
+  }
+  await db.update(users).set(input).where(eq(users.id, userId)); return getUserById(userId);
+}
 
 const PARTNERSHIP_LIMITS = { free: 3, wisp: 10, nebula: 20, supernova: Infinity } as const;
 export function partnershipLimit(planTier?: string | null) { return PARTNERSHIP_LIMITS[(planTier || "free") as keyof typeof PARTNERSHIP_LIMITS] ?? 3; }

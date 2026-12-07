@@ -999,3 +999,20 @@ html.dark .sky-auth-note { color: #b8c9cc; }
 .sky-network-banner span { margin-top: 3px; line-height: 1.45; }
 html.dark .sky-network-banner { border-color: #927d38; background: #2c291b; color: #f4df91; }
 @media (max-width: 560px) { .sky-network-banner { display: block; } .sky-network-banner span { margin-top: 4px; } }
+
+
+/* Premium profile signatures remain small, textual, and readable beside names. */
+.sky-profile-decoration { display: inline-flex; align-items: center; justify-content: center; width: 19px; height: 19px; margin-left: 4px; border: 1px solid currentColor; border-radius: 50%; font-size: 11px; line-height: 1; vertical-align: 1px; }
+.sky-profile-decoration.sky { color: #39758a; background: #e4f3f6; }
+.sky-profile-decoration.mint { color: #2e7666; background: #e4f4ed; }
+.sky-profile-decoration.gold { color: #87661a; background: #fff2bd; }
+.sky-profile-customization { display: grid; grid-template-columns: repeat(2, minmax(130px, 1fr)); gap: 10px; margin-top: 12px; }
+.research-annotation-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.research-annotation-delete { color: #6c4d48; font-size: 11px; }
+.site-team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.site-team-photo { display: grid; place-items: center; min-height: 170px; margin-bottom: 15px; border: 1px dashed #7d9ca3; background: linear-gradient(135deg, rgba(255,255,255,.7), rgba(190,220,227,.55)); color: #41636c; text-align: center; font: 700 12px/1.35 var(--font-meta); letter-spacing: .08em; text-transform: uppercase; }
+.sky-creator-watermark { position: fixed; z-index: 20; right: 14px; bottom: 12px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 8px; border: 1px solid rgba(70,98,106,.22); border-radius: 6px; background: rgba(255,255,255,.84); color: #45616a; font: 650 10px/1.2 var(--font-meta); pointer-events: none; }
+.sky-creator-watermark img { width: 24px; height: 24px; object-fit: cover; opacity: .72; border-radius: 3px; }
+.site-footer .sky-creator-watermark { position: static; margin-top: 12px; pointer-events: auto; }
+@media (max-width: 700px) { .site-team-grid, .sky-profile-customization { grid-template-columns: 1fr; } .sky-creator-watermark { right: 8px; bottom: 8px; } }
+html.dark .sky-creator-watermark { background: rgba(17,35,43,.9); color: #b8c9cc; border-color: #3b5961; }

@@ -15,6 +15,8 @@ export const users = mysqlTable("users", {
   focusValidated: boolean("focusValidated").default(false).notNull(),
   focusValidationNote: text("focusValidationNote"),
   profileBio: text("profileBio"),
+  profileDecoration: varchar("profileDecoration", { length: 32 }),
+  profileAccent: varchar("profileAccent", { length: 32 }),
   notificationsEnabled: boolean("notificationsEnabled").default(true).notNull(),
   aiProcessingConsent: boolean("aiProcessingConsent").default(false).notNull(),
   aiCredits: int("aiCredits").default(0).notNull(),
