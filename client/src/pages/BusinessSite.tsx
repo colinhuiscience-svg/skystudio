@@ -182,7 +182,7 @@ const events = [
 const faqs = [
   [
     "Who is SKY Studio for?",
-    "SKY is built by students for self-directed student research before a formal lab or university system. The owner intends worldwide access for all ages. Current beta signup still requires 13+ confirmation; broader admission, age or parental-consent safeguards and country-specific requirements need qualified review before release. No worldwide legal-compliance claim is made.",
+    "SKY is built by students for self-directed student research before a formal lab or university system. The owner has confirmed retaining the existing 13+ beta admission; signup still requires confirmation that you are 13 or older. Worldwide remains the intended scope, while all-age access is a longer-term target subject to legal review. Broader admission, parental-consent safeguards and country-specific requirements need qualified review before any transition. No worldwide legal-compliance claim is made.",
   ],
   [
     "Does the Concierge write my research for me?",

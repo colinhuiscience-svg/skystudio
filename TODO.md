@@ -96,4 +96,10 @@ About verification: a server-rendered component check confirmed four portrait/na
 
 Beta QA: final TypeScript and production build passed; 322/322 automated tests, 35/35 disposable SQL checks and 22/22 intercepted mounted UI checks passed. Reviewed migrations0015–0018 and all25 invite identities/one consumed binding were verified with preserved data. The final bounded connectivity sample completed200/200 but is not a production/Qwen capacity proof. See BETA-QA-REPORT.md. Manus confirmed unpublished implementation checkpoint c54d1fe16fdae778b23dd6c1730055421385da67; the evidence/status documentation is saved alongside it in the final checkpoint.
 
-Owner decisions: worldwide/all-age intent and support colinbearrr@icloud.com are recorded. Current13+ signup and the requested beta admission clarification remain explicit; no new admission decision, provider verification, legal clearance or publication is inferred.
+Owner decisions: the owner confirmed on 7 December 2026 that the existing 13+ beta admission is retained. Worldwide remains the intended scope; all ages is a longer-term target subject to legal review. Support remains colinbearrr@icloud.com. This confirms admission intent, not provider verification, legal clearance, channel readiness or publication.
+
+## Confirmed beta admission wording
+
+- [x] Align public FAQ, draft policy pages and owner/evidence guidance with the confirmed existing 13+ beta admission, worldwide intended scope and longer-term all-age goal subject to legal review. Preserve the signup checkbox, API age confirmation, invites, email verification, existing tester access and entitlements. Keep legal, provider, support-operation and publication gates open; validate and save an unpublished checkpoint.
+
+Admission-copy validation: TypeScript, all 322 existing tests in 19 files, production build, scoped source formatting and whitespace checks passed again. Source consistency checks confirmed the signup/router/schema and original independent review remain unchanged; only seven wording/decision files changed. No SQL, migration, browser, provider or load test was rerun for this copy-only update. See the follow-up section in BETA-QA-REPORT.md; the canonical checkpoint remains unpublished.
