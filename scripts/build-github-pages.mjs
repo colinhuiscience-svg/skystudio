@@ -59,6 +59,7 @@ writeFileSync(path.join(out, ".nojekyll"), "");
 // 404.html also supports unknown/deep paths without exposing account forms.
 for (const route of [
   "features",
+  "education",
   "pricing",
   "updates",
   "events",

@@ -220,10 +220,11 @@ afterEach(() => {
 });
 
 describe("business-ui-fix: passing public control and content checks", () => {
-  it("renders all eight pages, with only declared internal destinations and deliberate external links", () => {
+  it("renders all nine pages, with only declared internal destinations and deliberate external links", () => {
     const valid = new Set([
       "/",
       "/features",
+      "/education",
       "/pricing",
       "/updates",
       "/events",
@@ -239,6 +240,7 @@ describe("business-ui-fix: passing public control and content checks", () => {
     for (const page of [
       "home",
       "features",
+      "education",
       "pricing",
       "updates",
       "events",
@@ -257,7 +259,8 @@ describe("business-ui-fix: passing public control and content checks", () => {
         expect(
           valid.has(href) ||
             href === "https://luma.com/pieg596q" ||
-            href === "mailto:colinbearrr@icloud.com",
+            (href.startsWith("mailto:") &&
+              href.split("?")[0] === "mailto:colinbearrr@icloud.com"),
         ).toBe(true);
       }
       expect(html).toContain("sky-butler-logo.png");

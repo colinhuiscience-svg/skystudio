@@ -87,6 +87,10 @@ function Router() {
         component={() => <BusinessSite page="features" />}
       />
       <Route
+        path="/education"
+        component={() => <BusinessSite page="education" />}
+      />
+      <Route
         path="/pricing"
         component={() => <BusinessSite page="pricing" />}
       />

@@ -26,6 +26,8 @@ import {
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { IS_STATIC_PREVIEW } from "@/lib/staticPreview";
+import SchoolEducationPlan from "@/components/SchoolEducationPlan";
+import EducationPage from "./EducationPage";
 
 const SkyStoryVisual = lazy(() => import("@/components/SkyStoryVisual"));
 
@@ -55,6 +57,7 @@ class StoryErrorBoundary extends Component<
 type Page =
   | "home"
   | "features"
+  | "education"
   | "pricing"
   | "updates"
   | "events"
@@ -255,6 +258,7 @@ function PublicHeader({ page }: { page: Page }) {
   useEffect(() => setOpen(false), [page]);
   const links: Array<[Page, string]> = [
     ["features", "Features"],
+    ["education", "Education"],
     ["pricing", "Pricing"],
     ["updates", "Updates"],
     ["events", "Events"],
@@ -303,6 +307,13 @@ function PublicHeader({ page }: { page: Page }) {
       >
         <Link href="/features" className={page === "features" ? "active" : ""}>
           Features
+        </Link>
+        <Link
+          href="/education"
+          className={page === "education" ? "active" : ""}
+          aria-current={page === "education" ? "page" : undefined}
+        >
+          Education
         </Link>
         <Link href="/pricing" className={page === "pricing" ? "active" : ""}>
           Pricing
@@ -364,6 +375,7 @@ function PublicFooter() {
       </div>
       <div className="site-footer-links">
         <Link href="/features">Features</Link>
+        <Link href="/education">Education</Link>
         <Link href="/pricing">Pricing</Link>
         <Link href="/updates">Updates</Link>
         <Link href="/help">FAQ / Help</Link>
@@ -621,6 +633,7 @@ function PricingPage() {
           </article>
         ))}
       </section>
+      <SchoolEducationPlan />
       <section className="site-plan-note">
         <div className="site-eyebrow">Questions before choosing</div>
         <h2>Read the FAQ or enter the studio.</h2>
@@ -1171,6 +1184,8 @@ export default function BusinessSite({ page }: { page: Page }) {
           <HomePage />
         ) : page === "features" ? (
           <FeaturesPage />
+        ) : page === "education" ? (
+          <EducationPage />
         ) : page === "pricing" ? (
           <PricingPage />
         ) : page === "updates" ? (

@@ -2,6 +2,7 @@
   "routes": [
     { "path": "/", "title": "SKY Studio — Student research studio" },
     { "path": "/features", "title": "SKY Studio — Features" },
+    { "path": "/education", "title": "SKY Studio — Education for schools" },
     { "path": "/pricing", "title": "SKY Studio — Pricing" },
     { "path": "/updates", "title": "SKY Studio — Product updates" },
     { "path": "/events", "title": "SKY Studio — Events" },

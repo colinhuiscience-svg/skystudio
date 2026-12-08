@@ -14,6 +14,7 @@ import "./styles/sky-foundation.css";
 import "./styles/business-upgrade.css";
 import "./styles/studio-upgrade.css";
 import "./styles/utility-upgrade.css";
+import "./pages/education.css";
 
 const queryClient = new QueryClient({
   defaultOptions: { mutations: { retry: false } },

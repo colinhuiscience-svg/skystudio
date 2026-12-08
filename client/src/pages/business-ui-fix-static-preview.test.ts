@@ -101,6 +101,19 @@ describe("business-ui-fix: static-preview safety and public controls", () => {
     expect(output).not.toContain("stripe.com");
     expect(output).toContain("USD $18 / month");
   });
+  it("Education and school pricing remain public, contact-only and independent of account services", () => {
+    for (const page of ["education", "pricing"]) {
+      const output = html(page);
+      expect(output).toContain("School Education");
+      expect(output).toContain('href="mailto:colinbearrr@icloud.com?subject=');
+      expect(output).not.toContain("<form");
+      expect(output).not.toContain("<input");
+      expect(f.auth).not.toHaveBeenCalled();
+      expect(f.status).not.toHaveBeenCalled();
+      expect(f.mutate).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  });
   it("public event link remains the owner-selected Luma destination", () => {
     const output = html("events");
     expect(output).toContain('href="https://luma.com/pieg596q"');

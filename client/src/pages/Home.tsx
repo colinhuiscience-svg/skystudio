@@ -56,6 +56,7 @@ import TeamsView, { hasTeamDrafts } from "./Teams";
 import BetaDialog from "@/components/BetaDialog";
 import ComposerWorkspace from "@/components/ComposerWorkspace";
 import FeedbackReviewPanel from "@/components/FeedbackReviewPanel";
+import SchoolEducationPlan from "@/components/SchoolEducationPlan";
 
 function useDirtyNavigationGuard(check: () => boolean) {
   const token = useRef({});
@@ -1789,6 +1790,7 @@ function PlansView({
           </section>
         ))}
       </div>
+      <SchoolEducationPlan variant="studio" />
       <div className="sky-card pad" style={{ marginTop: 15 }}>
         <div className="sky-card-header">
           <div>
