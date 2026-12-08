@@ -14,6 +14,44 @@ export type ResearchPaper = {
   unavailableSources?: ResearchSource[];
 };
 
+const SOURCE_BUDGET_MS = 10_000;
+// Match research.save's existing UTF-16 limit; never widen the input boundary.
+const AUTHORS_MAX_LENGTH = 2_000;
+const authorSegments = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
+const authorCitation = (authors: string) => {
+  if (authors.length <= AUTHORS_MAX_LENGTH) return authors;
+  let prefix = "";
+  for (const { segment } of authorSegments.segment(authors)) {
+    if (prefix.length + segment.length > AUTHORS_MAX_LENGTH - 1) break;
+    prefix += segment;
+  }
+  // Omission is visible in both search and saved metadata. The original
+  // canonical source URL remains the route to the complete author list.
+  return `${prefix.trimEnd()}…`;
+};
+
+async function withinSourceBudget<T>(
+  work: (signal: AbortSignal) => Promise<T>
+) {
+  const controller = new AbortController();
+  let timer!: ReturnType<typeof setTimeout>;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error("RESEARCH_SOURCE_UNAVAILABLE"));
+      controller.abort();
+    }, SOURCE_BUDGET_MS);
+  });
+  try {
+    // Race the entire source, not each request: ignored aborts in fetch/body
+    // mocks still settle, and the race consumes late work rejections.
+    return await Promise.race([work(controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const decodeXmlEntities = (value: string) =>
   value.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, entity => {
     const named: Record<string, string> = {
@@ -101,17 +139,47 @@ const attribute = (element: string, name: string) =>
     )?.[1] || ""
   );
 
-async function fetchText(url: string) {
+function fetchBody(
+  url: string,
+  signal: AbortSignal,
+  kind: "text"
+): Promise<string>;
+function fetchBody(
+  url: string,
+  signal: AbortSignal,
+  kind: "json"
+): Promise<unknown>;
+async function fetchBody(
+  url: string,
+  signal: AbortSignal,
+  kind: "text" | "json"
+): Promise<unknown> {
+  // A late ignored-abort completion must not start the next source request.
+  signal.throwIfAborted();
   const response = await fetch(url, {
-    headers: { accept: "application/xml, application/json" },
+    headers: {
+      accept:
+        kind === "json"
+          ? "application/json"
+          : "application/xml, application/json",
+    },
+    signal,
   });
+  signal.throwIfAborted();
   if (!response.ok) throw new Error("RESEARCH_SOURCE_UNAVAILABLE");
-  return response.text();
+  const body = await response[kind]();
+  signal.throwIfAborted();
+  return body;
 }
 
-async function searchArxiv(query: string): Promise<ResearchPaper[]> {
-  const xml = await fetchText(
-    `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(query)}&start=0&max_results=12&sortBy=relevance`
+async function searchArxiv(
+  query: string,
+  signal: AbortSignal
+): Promise<ResearchPaper[]> {
+  const xml: string = await fetchBody(
+    `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(query)}&start=0&max_results=12&sortBy=relevance`,
+    signal,
+    "text"
   );
   return Array.from(xml.matchAll(/<entry(?:\s[^>]*)?>([\s\S]*?)<\/entry>/gi))
     .map(match => {
@@ -129,7 +197,7 @@ async function searchArxiv(query: string): Promise<ResearchPaper[]> {
         source: "arxiv" as const,
         externalId,
         title: tag(block, "title"),
-        authors: tags(block, "name").join(", "),
+        authors: authorCitation(tags(block, "name").join(", ")),
         abstract: tag(block, "summary"),
         year: published ? Number(published.slice(0, 4)) || null : null,
         url: idUrl,
@@ -139,27 +207,24 @@ async function searchArxiv(query: string): Promise<ResearchPaper[]> {
     .filter(paper => paper.externalId && paper.title);
 }
 
-async function searchPubmed(query: string): Promise<ResearchPaper[]> {
+async function searchPubmed(
+  query: string,
+  signal: AbortSignal
+): Promise<ResearchPaper[]> {
   const searchUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(query)}&retmode=json&retmax=12&sort=relevance`;
-  const searchResponse = await fetch(searchUrl, {
-    headers: { accept: "application/json" },
-  });
-  if (!searchResponse.ok) throw new Error("RESEARCH_SOURCE_UNAVAILABLE");
-  const searchJson = (await searchResponse.json()) as {
+  const searchJson = (await fetchBody(searchUrl, signal, "json")) as {
     esearchresult?: { idlist?: string[] };
   };
   const ids = searchJson.esearchresult?.idlist || [];
   if (!ids.length) return [];
   const summaryUrl = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=${ids.join(",")}&retmode=json`;
-  const summaryResponse = await fetch(summaryUrl, {
-    headers: { accept: "application/json" },
-  });
-  if (!summaryResponse.ok) throw new Error("RESEARCH_SOURCE_UNAVAILABLE");
-  const summaryJson = (await summaryResponse.json()) as {
+  const summaryJson = (await fetchBody(summaryUrl, signal, "json")) as {
     result?: Record<string, any>;
   };
-  const abstractResponse = await fetchText(
-    `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=${ids.join(",")}&retmode=xml`
+  const abstractResponse: string = await fetchBody(
+    `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=${ids.join(",")}&retmode=xml`,
+    signal,
+    "text"
   );
   const abstractById = new Map<string, string>();
   for (const match of abstractResponse.matchAll(
@@ -177,12 +242,14 @@ async function searchPubmed(query: string): Promise<ResearchPaper[]> {
       source: "pubmed" as const,
       externalId: id,
       title: xmlText(String(item.title || "Untitled PubMed paper")),
-      authors: Array.isArray(item.authors)
-        ? item.authors
-            .map((author: any) => author.name)
-            .filter(Boolean)
-            .join(", ")
-        : "",
+      authors: authorCitation(
+        Array.isArray(item.authors)
+          ? item.authors
+              .map((author: any) => author.name)
+              .filter(Boolean)
+              .join(", ")
+          : ""
+      ),
       abstract:
         abstractById.get(id) ||
         "Abstract unavailable in the PubMed response. Open the source record for the full abstract and full-text availability.",
@@ -203,7 +270,11 @@ export async function searchResearch(
     source === "all" ? ["arxiv", "pubmed"] : [source];
   const results = await Promise.allSettled(
     requested.map(item =>
-      item === "arxiv" ? searchArxiv(clean) : searchPubmed(clean)
+      withinSourceBudget(signal =>
+        item === "arxiv"
+          ? searchArxiv(clean, signal)
+          : searchPubmed(clean, signal)
+      )
     )
   );
   const papers = results.flatMap(result =>
