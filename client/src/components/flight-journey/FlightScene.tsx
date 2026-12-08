@@ -14,7 +14,11 @@ import type {
   WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
-import { flightPose } from "./flightTimeline";
+import { flightPose, clampFlightProgress } from "./flightTimeline";
+import { smoothFlightProgress } from "./flightMotion";
+import { createFlightForest } from "./flightForest";
+import { sceneryProgress, flightGroundPose } from "./flightComposition";
+import { applyFlightHaze } from "./flightHaze";
 import {
   createFlightAtmosphere,
   type FlightAtmosphere,
@@ -126,6 +130,8 @@ export default function FlightScene({
     let lastRenderAt = 0;
     let lastRotorAt = 0;
     let rotorPhase = 0;
+    let renderedProgress: number | null = null;
+    let lastProgressAt: number | null = null;
     let atmosphere: FlightAtmosphere | null = null;
     let landscape: ReturnType<typeof createFlightLandscape> | null = null;
     let environmentTarget: WebGLRenderTarget | null = null;
@@ -162,6 +168,8 @@ export default function FlightScene({
       if (frame !== null) window.cancelAnimationFrame(frame);
       frame = null;
       lastRotorAt = 0;
+      renderedProgress = null;
+      lastProgressAt = null;
     };
 
     const stopLoading = () => {
@@ -179,6 +187,11 @@ export default function FlightScene({
       atmosphere = null;
       landscape = null;
       scene?.traverse(object => {
+        const instanced = object as Object3D & {
+          isInstancedMesh?: boolean;
+          dispose?: () => void;
+        };
+        if (instanced.isInstancedMesh) instanced.dispose?.();
         const light = object as Object3D & { shadow?: { dispose: () => void } };
         light.shadow?.dispose();
       });
@@ -288,15 +301,22 @@ export default function FlightScene({
           lastDpr = dpr;
         }
 
-        const rawProgress = progressRef.current;
-        const progress = Number.isFinite(rawProgress)
-          ? Math.max(0, Math.min(9, rawProgress))
-          : 0;
+        const targetProgress = clampFlightProgress(progressRef.current);
+        const elapsed =
+          lastProgressAt === null ? 0 : (now - lastProgressAt) / 1000;
+        const progress = smoothFlightProgress(
+          renderedProgress,
+          targetProgress,
+          elapsed
+        );
+        renderedProgress = progress;
+        lastProgressAt = now;
+        const smoothing = progress !== targetProgress;
         const pose = flightPose(progress, mobile);
         const partnership = unit(pose.wingmate);
         const runwayOpacity = unit(pose.runway);
         // The world stays scroll-driven; only the propeller runs during reading.
-        const scenicProgress = Math.min(progress, 6);
+        const scenicProgress = sceneryProgress(progress);
         const signature = [
           ...pose.position,
           ...pose.rotation,
@@ -311,7 +331,7 @@ export default function FlightScene({
         // A single bounded loop exists only while a visible propeller is turning.
         // Geometry/camera/clouds remain scroll-driven; no time-based camera sway.
         if (!changed && (!rotor || now - lastRenderAt < 1000 / idleRate)) {
-          if (rotor) invalidate();
+          if (rotor || smoothing) invalidate();
           return;
         }
         if (lastRotorAt > 0) {
@@ -348,7 +368,7 @@ export default function FlightScene({
         if (airfield) {
           airfield.visible = runwayOpacity > 0;
           // The airfield is level, not attached to the aircraft's bank or climb.
-          const groundPose = flightPose(progress < 4 ? 0 : 9, mobile);
+          const groundPose = flightGroundPose(mobile);
           airfield.position.set(
             groundPose.position[0],
             groundPose.position[1] + groundOffset,
@@ -359,14 +379,14 @@ export default function FlightScene({
           }
         }
         if (landscape) {
-          const groundPose = flightPose(progress < 4 ? 0 : 9, mobile);
+          const groundPose = flightGroundPose(mobile);
           landscape.group.position.set(
             groundPose.position[0],
             groundPose.position[1] +
               groundOffset -
               0.035 -
               (1 - runwayOpacity) * 1.2,
-            groundPose.position[2] - scenicProgress * 0.5
+            groundPose.position[2] - scenicProgress * 1.25
           );
           landscape.group.rotation.y = -scenicProgress * 0.035;
         }
@@ -406,7 +426,7 @@ export default function FlightScene({
           fallback.style.visibility = "hidden";
           fallback.style.opacity = "0";
         }
-        if (rotor) invalidate();
+        if (rotor || smoothing) invalidate();
       } catch {
         failToStatic();
       }
@@ -478,14 +498,15 @@ export default function FlightScene({
         renderer.setClearColor(0x000000, 0);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.0;
+        renderer.toneMappingExposure = 0.82;
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.type = THREE.PCFShadowMap;
         renderer.shadowMap.autoUpdate = false;
         scene = new THREE.Scene();
         camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
-        scene.add(new THREE.HemisphereLight(0xdcecf3, 0x61705e, 0.85));
-        const sunlight = new THREE.DirectionalLight(0xffefd8, 2.7);
+        scene.fog = new THREE.FogExp2(0xaac6d4, 0.016);
+        scene.add(new THREE.HemisphereLight(0xdcecf3, 0x596655, 0.52));
+        const sunlight = new THREE.DirectionalLight(0xffefd8, 2.0);
         sunlight.position.set(-7, 12, 7);
         sunlight.castShadow = true;
         sunlight.shadow.mapSize.set(
@@ -516,7 +537,7 @@ export default function FlightScene({
         try {
           environmentTarget = pmrem.fromScene(environmentScene, 0.05, 0.1, 100);
           scene.environment = environmentTarget.texture;
-          scene.environmentIntensity = 0.6;
+          scene.environmentIntensity = 0.055;
         } finally {
           pmrem.dispose();
           sky.geometry.dispose();
@@ -744,11 +765,89 @@ export default function FlightScene({
         centerline.computeLineDistances();
         airfield.add(centerline);
         scene.add(airfield);
-        landscape = createFlightLandscape(lowPower || softwareRenderer);
+        const landscapeLowPower = lowPower || softwareRenderer;
+        const loadGroundMap = (name: string) => {
+          const map = new THREE.TextureLoader().load(
+            `${assetDirectory}terrain/ground-${name}.webp`,
+            value => {
+              if (disposed || failed) value.dispose();
+              else {
+                lastSignature = "";
+                invalidate();
+              }
+            },
+            undefined,
+            () => {
+              if (disposed || failed || !landscape) return;
+              for (const material of landscape.materials) {
+                if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+                for (const channel of [
+                  "map",
+                  "normalMap",
+                  "roughnessMap",
+                ] as const) {
+                  if (material[channel] === map) material[channel] = null;
+                }
+                material.needsUpdate = true;
+              }
+              lastSignature = "";
+              invalidate();
+            }
+          );
+          map.anisotropy = landscapeLowPower ? 1 : 4;
+          textures.add(map);
+          return map;
+        };
+        landscape = createFlightLandscape(landscapeLowPower, {
+          groundMaps: {
+            color: loadGroundMap("color"),
+            normal: loadGroundMap("normal"),
+            roughness: loadGroundMap("roughness"),
+          },
+        });
+        applyFlightHaze(landscape.materials);
         landscape.geometries.forEach(value => geometries.add(value));
         landscape.materials.forEach(value => materials.add(value));
         landscape.textures.forEach(value => textures.add(value));
         scene.add(landscape.group);
+        const world = landscape;
+        controller = new AbortController();
+        const forestSignal = controller.signal;
+        root.dataset.forestStatus = "loading";
+        void createFlightForest(
+          landscapeLowPower,
+          world.terrainHeight,
+          forestSignal,
+          world.forestContext.canPlant,
+          () => {
+            if (disposed || failed) return;
+            lastSignature = "";
+            invalidate();
+          }
+        )
+          .then(forest => {
+            if (disposed || failed || !scene || landscape !== world) {
+              disposeResources(
+                forest.geometries,
+                forest.materials,
+                forest.textures
+              );
+              return;
+            }
+            applyFlightHaze(forest.materials);
+            forest.geometries.forEach(value => geometries.add(value));
+            forest.materials.forEach(value => materials.add(value));
+            forest.textures.forEach(value => textures.add(value));
+            world.group.add(forest.group);
+            root.dataset.forestStatus = "ready";
+            root.dataset.forestMeshes = String(forest.group.children.length);
+            lastSignature = "";
+            invalidate();
+          })
+          .catch(() => {
+            // An unavailable optional woodland never removes the primary aircraft.
+            if (!disposed && !failed) root.dataset.forestStatus = "unavailable";
+          });
         // Software WebGL retains the real cloud photo instead of raymarching.
         // Physical aircraft, buildings, terrain and idle propeller still run.
         if (!softwareRenderer) {
@@ -788,6 +887,8 @@ export default function FlightScene({
     }
     function onPageShow() {
       lastSignature = "";
+      renderedProgress = null;
+      lastProgressAt = null;
       onResize();
     }
     function onContextLost(event: Event) {

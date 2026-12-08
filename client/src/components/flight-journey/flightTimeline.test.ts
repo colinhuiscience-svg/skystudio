@@ -91,39 +91,40 @@ describe.each([false, true])("flightPose (mobile=%s)", mobile => {
     expect(flightPose(2.9, mobile)).toEqual(forward[58]);
   });
 
-  it("holds the first 65% of every chapter for reading", () => {
-    for (let chapter = 0; chapter < 8; chapter++) {
-      for (const offset of [0.1, 0.3, 0.5, 0.65]) {
-        const { wingmate: peerFade, ...pose } = flightPose(
-          chapter + offset,
-          mobile
-        );
-        const { wingmate: initialPeer, ...initialPose } = flightPose(
-          chapter,
-          mobile
-        );
-        expect(pose).toEqual(initialPose);
-        if (chapter !== 4) expect(peerFade).toBe(initialPeer);
+  it("starts moving in the first scroll increment and never pauses per chapter", () => {
+    for (let chapter = 0; chapter < 6; chapter++) {
+      const initial = flightPose(chapter, mobile);
+      for (const offset of [0.01, 0.1, 0.3, 0.5, 0.65]) {
+        const pose = flightPose(chapter + offset, mobile);
+        expect(distance(pose.position, initial.position)).toBeGreaterThan(1e-6);
+        expect(distance(pose.camera, initial.camera)).toBeGreaterThan(1e-6);
+      }
+      // Camera translation never stops at an interior chapter knot.
+      if (chapter > 0) {
+        const before = flightPose(chapter - 1e-4, mobile).camera;
+        const after = flightPose(chapter + 1e-4, mobile).camera;
+        expect(distance(before, after) / 2e-4).toBeGreaterThan(0.05);
       }
     }
   });
 
-  it("travels only in the final 35% using smoothstep interpolation", () => {
-    // Halfway through travel, smoothstep is exactly halfway between keyframes.
-    const start = flightPose(0, mobile);
-    const middle = flightPose(0.825, mobile);
-    const end = flightPose(1, mobile);
-    for (const key of ["position", "rotation", "camera", "target"] as const) {
-      for (let axis = 0; axis < 3; axis++) {
-        expect(middle[key][axis]).toBeCloseTo(
-          (start[key][axis] + end[key][axis]) / 2,
-          12
-        );
+  it("keeps every cubic channel inside its neighboring keyframes without overshoot", () => {
+    for (let chapter = 0; chapter < 6; chapter++) {
+      const start = components(flightPose(chapter, mobile));
+      const end = components(flightPose(chapter + 1, mobile));
+      for (let sample = 0; sample <= 100; sample++) {
+        const values = components(flightPose(chapter + sample / 100, mobile));
+        for (let index = 0; index < values.length; index++) {
+          if (index === 12) continue; // Wingmate uses its independent envelope.
+          expect(values[index]).toBeGreaterThanOrEqual(
+            Math.min(start[index], end[index]) - 1e-12
+          );
+          expect(values[index]).toBeLessThanOrEqual(
+            Math.max(start[index], end[index]) + 1e-12
+          );
+        }
       }
     }
-    expect(middle.runway).toBeCloseTo((start.runway + end.runway) / 2, 12);
-    expect(middle).not.toEqual(start);
-    expect(middle).not.toEqual(end);
   });
 
   it("is continuous at every adjacent chapter boundary", () => {
@@ -133,25 +134,52 @@ describe.each([false, true])("flightPose (mobile=%s)", mobile => {
       const before = components(flightPose(chapter - epsilon, mobile));
       const after = components(flightPose(chapter + epsilon, mobile));
       for (let index = 0; index < boundary.length; index++) {
-        expect(Math.abs(before[index] - boundary[index])).toBeLessThan(1e-8);
-        expect(Math.abs(after[index] - boundary[index])).toBeLessThan(1e-8);
+        expect(Math.abs(before[index] - boundary[index])).toBeLessThan(2e-6);
+        expect(Math.abs(after[index] - boundary[index])).toBeLessThan(2e-6);
       }
     }
   });
 
-  it("eases out of holds and into chapter endpoints without abrupt velocity", () => {
+  it("has matching first derivatives through every chapter and envelope boundary", () => {
     const epsilon = 1e-5;
-    for (let chapter = 0; chapter < 6; chapter++) {
-      for (const boundary of [chapter + 0.65, chapter + 1]) {
-        const center = components(flightPose(boundary, mobile));
-        for (const direction of [-1, 1]) {
-          const nearby = components(
-            flightPose(boundary + direction * epsilon, mobile)
-          );
-          expect(distance(center, nearby) / epsilon).toBeLessThan(0.01);
-        }
+    for (const boundary of [
+      0, 1, 2, 3, 4, 4.2, 4.65, 4.8, 5, 6, 7, 8, 8.35, 8.85, 9,
+    ]) {
+      const center = components(flightPose(boundary, mobile));
+      const before = components(flightPose(boundary - epsilon, mobile));
+      const after = components(flightPose(boundary + epsilon, mobile));
+      for (let index = 0; index < center.length; index++) {
+        const left = (center[index] - before[index]) / epsilon;
+        const right = (after[index] - center[index]) / epsilon;
+        expect(Math.abs(left - right)).toBeLessThan(0.003);
       }
     }
+  });
+
+  it("keeps camera speed and view turns bounded instead of bursting at chapters", () => {
+    const step = 0.001;
+    const angles = (pose: FlightPose) => {
+      const [x, y, z] = pose.camera.map(
+        (value, axis) => value - pose.target[axis]
+      );
+      return [Math.atan2(x, z), Math.atan2(y, Math.hypot(x, z))];
+    };
+    for (let sample = 1; sample <= 6000; sample++) {
+      const before = flightPose((sample - 1) * step, mobile);
+      const after = flightPose(sample * step, mobile);
+      expect(distance(before.camera, after.camera) / step).toBeLessThan(1.6);
+      expect(distance(angles(before), angles(after)) / step).toBeLessThan(0.18);
+      expect(distance(before.rotation, after.rotation) / step).toBeLessThan(
+        0.2
+      );
+    }
+  });
+
+  it("arrives at pricing with zero velocity, not just a position match", () => {
+    const calm = components(flightPose(6, mobile));
+    const before = components(flightPose(6 - 1e-5, mobile));
+    expect(distance(calm, before) / 1e-5).toBeLessThan(0.0001);
+    expect(flightPose(6 + 1e-5, mobile)).toEqual(flightPose(6, mobile));
   });
 
   it("keeps the entire pricing and expanded-FAQ range EXACTLY stationary", () => {
@@ -164,6 +192,23 @@ describe.each([false, true])("flightPose (mobile=%s)", mobile => {
     expect(calm.runway).toBe(0);
     expect(calm.wingmate).toBe(0);
     expect(flightPose(8, mobile)).toEqual(calm);
+  });
+
+  it("holds until 8.35, lands only through 8.85 and then rests exactly", () => {
+    const calm = flightPose(6, mobile);
+    const resting = flightPose(9, mobile);
+    for (const progress of [8, 8.1, 8.2, 8.35]) {
+      expect(flightPose(progress, mobile)).toEqual(calm);
+    }
+    expect(flightPose(8.6, mobile).position[1]).toBeCloseTo(
+      (calm.position[1] + resting.position[1]) / 2,
+      12
+    );
+    expect(flightPose(8.6, mobile).runway).toBeCloseTo(0.5, 12);
+    for (const progress of [8.85, 8.9, 9, 99]) {
+      expect(flightPose(progress, mobile)).toEqual(resting);
+    }
+    expect(resting.runway).toBe(1);
   });
 
   it("shows a second aircraft only in the chapter-four envelope", () => {
@@ -203,6 +248,27 @@ describe.each([false, true])("flightPose (mobile=%s)", mobile => {
       mutable.wingmate = -1;
       expect(flightPose(progress, mobile)).toEqual(expected);
     }
+  });
+});
+
+describe("literal desktop endpoints", () => {
+  it("preserves the opening and final pose exactly", () => {
+    expect(flightPose(0)).toEqual({
+      position: [-0.35, -0.55, 0.12],
+      rotation: [0, -0.18, 0],
+      camera: [6, 3, 8],
+      target: [0, -0.15, 0],
+      wingmate: 0,
+      runway: 1,
+    });
+    expect(flightPose(9)).toEqual({
+      position: [0, -0.55, 0.12],
+      rotation: [0, -0.18, 0],
+      camera: [6.4, 3.4, 8.8],
+      target: [0, -0.15, 0],
+      wingmate: 0,
+      runway: 1,
+    });
   });
 });
 

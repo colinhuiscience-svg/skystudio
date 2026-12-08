@@ -33,3 +33,13 @@ Cloud ray-box traversal adapted from the Three.js `webgl_volume_cloud` example. 
 Reference: https://github.com/mrdoob/three.js/blob/dev/examples/webgl_volume_cloud.html
 
 Three.js and Assimp are used as open-source rendering/conversion tools; no AI-generated video or paid media was used.
+
+## Photographic terrain
+
+Aerial Grass Rock by Rob Tuytel, Poly Haven: https://polyhaven.com/a/aerial_grass_rock . Diffuse, OpenGL normal and roughness maps are locally resized to1024px WebP. Asset license CC0: https://polyhaven.com/license . Only actual material maps are used, not the website's rendered previews or branding. Coherent terrain, roads and architecture are deterministic SKY scene geometry, not a scanned map.
+
+## Textured woodland
+
+EZ-Tree by Daniel Greenheck: https://github.com/dgreenheck/ez-tree . Pinned library1.1.0, MIT license; full notice: [EZ-TREE-LICENSE.txt](EZ-TREE-LICENSE.txt). Ash, oak and pine branch/leaf geometry is generated offline by `scripts/build-flight-forest.mjs`, normalized and instanced with varied placement, proportions and tint. Source leaf and bark atlases are locally resized; standard and low-power meshes are separately prepared. The full generation library and its unused texture set are not imported by the live page. Trees do not run an idle wind animation; idle motion remains the aircraft propeller only.
+
+Microsoft Flight Simulator was a user-provided fidelity reference, not an asset source or quality-equivalence claim. No proprietary simulator assets, AI-generated video, paid media, real-world school model or manufacturer endorsement is used.

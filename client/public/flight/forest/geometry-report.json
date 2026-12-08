@@ -1,0 +1,32 @@
+[
+  {
+    "lowPower": false,
+    "species": "ash",
+    "triangles": 5716
+  },
+  {
+    "lowPower": false,
+    "species": "oak",
+    "triangles": 5716
+  },
+  {
+    "lowPower": false,
+    "species": "pine",
+    "triangles": 3900
+  },
+  {
+    "lowPower": true,
+    "species": "ash",
+    "triangles": 1160
+  },
+  {
+    "lowPower": true,
+    "species": "oak",
+    "triangles": 1160
+  },
+  {
+    "lowPower": true,
+    "species": "pine",
+    "triangles": 670
+  }
+]

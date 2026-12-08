@@ -50,7 +50,7 @@ describe("Side-by-side cinematic miniature journey", () => {
   it("retains native scroll, one canvas and a visible idle propeller loop", () => {
     const scene = source("./FlightScene.tsx");
     expect(scene.match(/<canvas\b/g)).toHaveLength(1);
-    expect(scene).toContain("if (rotor) invalidate()");
+    expect(scene).toContain("if (rotor || smoothing) invalidate()");
     expect(scene).toContain("lastRotorAt = 0");
     expect(scene).toContain("document.hidden");
     expect(scene).toContain("window.cancelAnimationFrame(frame)");
@@ -59,6 +59,9 @@ describe("Side-by-side cinematic miniature journey", () => {
     expect(scene).toContain("Math.min(0.1");
     expect(scene).not.toContain('addEventListener("wheel"');
     expect(scene).not.toContain("forceContextLoss(");
+    expect(scene).toContain(
+      "if (instanced.isInstancedMesh) instanced.dispose?.()"
+    );
     expect(scene).toContain("light.shadow?.dispose()");
     expect(scene).toContain("oldRenderer.dispose()");
   });
@@ -69,10 +72,13 @@ describe("Side-by-side cinematic miniature journey", () => {
     expect(scene).toContain("scene.environment = environmentTarget.texture");
     expect(scene).toContain("if (!softwareRenderer)");
     expect(world).toContain("sky-miniature-flyover");
-    expect(world).toContain("new THREE.InstancedMesh");
-    expect(world).toContain("mesh.castShadow = mesh.receiveShadow = true");
-    expect(world).toContain("const treeCount");
-    expect(world).toContain("const houseCount");
+    expect(world).toContain("mergeGeometries");
+    expect(world).toContain("groundMaps");
+    expect(world).toContain("terrainHeight");
+    const forest = source("./flightForest.ts");
+    expect(forest).toContain("new THREE.InstancedMesh");
+    expect(forest).toMatch(/alphaTest:\s*lowPower\s*\?/);
+    expect(scene).toContain("world.forestContext.canPlant");
   });
   it("keeps unboxed text alongside a persistent scene and transparent homepage-only header", () => {
     const css = source("./flight-journey.css");
