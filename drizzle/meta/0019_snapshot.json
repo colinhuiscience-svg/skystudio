@@ -1208,6 +1208,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "allocationNumber": {
+          "name": "allocationNumber",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "createdAt": {
           "name": "createdAt",
           "type": "timestamp",
@@ -1224,6 +1231,15 @@
             "paperId"
           ],
           "isUnique": false
+        },
+        "paper_annotation_operations_allocation_idx": {
+          "name": "paper_annotation_operations_allocation_idx",
+          "columns": [
+            "userId",
+            "paperId",
+            "allocationNumber"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {

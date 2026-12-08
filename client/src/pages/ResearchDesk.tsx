@@ -59,6 +59,10 @@ type MarkOperation = {
   verification: "unchecked" | "checking" | "ready" | "failed";
   verificationAttempt: number;
 };
+type RejectedMarkSave = {
+  operationId: string;
+  input: MarkInput;
+};
 type RestoreOperation = {
   item: Annotation;
   mode: "safe" | "legacy";
@@ -70,6 +74,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const isPositiveId = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+const isAnnotationOperationLimit = (error: unknown) =>
+  isRecord(error) &&
+  error.message === "ANNOTATION_OPERATION_LIMIT" &&
+  isRecord(error.data) &&
+  error.data.code === "PRECONDITION_FAILED";
 const retryCapability = (value: unknown): boolean | null =>
   isRecord(value) && typeof value.ready === "boolean" ? value.ready : null;
 const noteSnapshot = (value: unknown): string | null | undefined => {
@@ -130,11 +139,16 @@ export default function ResearchDesk({
   // A revision distinguishes newer edits even if their values later match.
   const annotationDraftRevision = useRef(0);
   const annotationDrafts = useRef(new Map<string, AnnotationDraft>());
+  const annotationOptions = useRef(
+    new Map<string, Pick<AnnotationDraft, "color" | "style">>()
+  );
   const markOperations = useRef(new Map<string, MarkOperation>());
   const [, setMarkOperationVersion] = useState(0);
   const restoreOperations = useRef(new Map<string, RestoreOperation>());
   const pendingDeletions = useRef(new Map<string, Annotation>());
   const removedMarks = useRef(new Map<string, Annotation>());
+  const quotaRejectedRestores = useRef(new Map<string, Annotation[]>());
+  const quotaRejectedSaves = useRef(new Map<string, RejectedMarkSave[]>());
   const [notes, setNotes] = useState("");
   const noteDrafts = useRef(new Map<string, string>());
   const noteBaselines = useRef(new Map<string, string | null>());
@@ -240,8 +254,8 @@ export default function ResearchDesk({
     onError: error => {
       void annotations.refetch();
       showToast(
-        error.message.includes("ANNOTATION_OPERATION_LIMIT")
-          ? "This paper has reached its mark-operation limit. Existing marks remain available."
+        isAnnotationOperationLimit(error)
+          ? "The paper has reached its mark-operation limit. New marks and restorations cannot be saved for it; existing marks can still be removed."
           : "Mark save could not be confirmed. Your draft is still here; retrying this same save is safe."
       );
     },
@@ -304,7 +318,9 @@ export default function ResearchDesk({
         annotationDrafts.current.size > 0 ||
         markOperations.current.size > 0 ||
         pendingDeletions.current.size > 0 ||
-        restoreOperations.current.size > 0
+        restoreOperations.current.size > 0 ||
+        quotaRejectedRestores.current.size > 0 ||
+        quotaRejectedSaves.current.size > 0
     );
   const refreshLegacyMarks = async (
     key: string,
@@ -416,9 +432,10 @@ export default function ResearchDesk({
     const draft = annotationDrafts.current.get(paperKey(next));
     setQuote(draft?.quote || "");
     setAnnotationNote(draft?.note || "");
-    if (draft) {
-      setColor(draft.color);
-      setStyle(draft.style);
+    const options = draft || annotationOptions.current.get(paperKey(next));
+    if (options) {
+      setColor(options.color);
+      setStyle(options.style);
     }
     setTutorAnswer("");
     setLastAdded(null);
@@ -447,6 +464,10 @@ export default function ResearchDesk({
     };
     if (next.quote || next.note) annotationDrafts.current.set(key, next);
     else annotationDrafts.current.delete(key);
+    annotationOptions.current.set(key, {
+      color: next.color,
+      style: next.style,
+    });
     setQuote(next.quote);
     setAnnotationNote(next.note);
     setColor(next.color);
@@ -561,8 +582,8 @@ export default function ResearchDesk({
         ? currentDraft!.revision
         : undefined;
     const complete = (saved: boolean) => {
-      if (markOperations.current.get(key) === operation)
-        markOperations.current.delete(key);
+      if (markOperations.current.get(key) !== operation) return;
+      markOperations.current.delete(key);
       if (
         saved &&
         revision !== undefined &&
@@ -585,6 +606,22 @@ export default function ResearchDesk({
         {
           onSuccess: result => {
             if (savedMarkResult(result)) complete(result.status === "saved");
+          },
+          onError: error => {
+            if (
+              !isAnnotationOperationLimit(error) ||
+              markOperations.current.get(key) !== operation
+            )
+              return;
+            // Preserve the submitted snapshot even if the composer has since
+            // changed (or changes later). This notice is not a pending retry.
+            const retained = quotaRejectedSaves.current.get(key) || [];
+            if (!retained.some(item => item.operationId === operation.id))
+              quotaRejectedSaves.current.set(key, [
+                ...retained,
+                { operationId: operation.id!, input: { ...operation.input } },
+              ]);
+            complete(false);
           },
         }
       );
@@ -733,6 +770,15 @@ export default function ResearchDesk({
         restoreOperations.current.delete(key);
       if (saved && removedMarks.current.get(key)?.id === item.id)
         removedMarks.current.delete(key);
+      if (saved) {
+        const retained = quotaRejectedRestores.current.get(key);
+        if (retained) {
+          const remaining = retained.filter(mark => mark.id !== item.id);
+          if (remaining.length)
+            quotaRejectedRestores.current.set(key, remaining);
+          else quotaRejectedRestores.current.delete(key);
+        }
+      }
       if (alive.current) {
         setMarkOperationVersion(value => value + 1);
         updateDirty();
@@ -745,6 +791,19 @@ export default function ResearchDesk({
           onSuccess: result => {
             if (!savedMarkResult(result)) return;
             complete(result.status === "saved");
+          },
+          onError: error => {
+            if (
+              !isAnnotationOperationLimit(error) ||
+              restoreOperations.current.get(key) !== selectedOperation
+            )
+              return;
+            // Keep the rejected mark even if a later deletion replaces the
+            // paper's normal undo slot. Ambiguous errors keep their identity.
+            const retained = quotaRejectedRestores.current.get(key) || [];
+            if (!retained.some(mark => mark.id === item.id))
+              quotaRejectedRestores.current.set(key, [...retained, item]);
+            complete(false);
           },
         }
       );
@@ -873,8 +932,9 @@ export default function ResearchDesk({
       </form>
       {dirty && (
         <p className="sky-consent-banner" role="status">
-          Notes or annotation drafts have unsaved or unconfirmed changes. They
-          stay in this desk while you switch papers; save them before leaving.
+          Notes, annotation drafts, or retained mark details have unsaved or
+          unconfirmed changes. They stay in this desk while you switch papers;
+          save or copy them before leaving.
         </p>
       )}
       <div className="research-layout">
@@ -943,7 +1003,9 @@ export default function ResearchDesk({
                 annotationDrafts.current.has(paperKey(paper as Paper)) ||
                 markOperations.current.has(paperKey(paper as Paper)) ||
                 pendingDeletions.current.has(paperKey(paper as Paper)) ||
-                restoreOperations.current.has(paperKey(paper as Paper))) && (
+                restoreOperations.current.has(paperKey(paper as Paper)) ||
+                quotaRejectedRestores.current.has(paperKey(paper as Paper)) ||
+                quotaRejectedSaves.current.has(paperKey(paper as Paper))) && (
                 <small>Unsaved or unconfirmed edits</small>
               )}
             </button>
@@ -1450,6 +1512,97 @@ export default function ResearchDesk({
                   )}
                 </div>
               )}
+              {quotaRejectedSaves.current.get(activeKey)?.map(item => (
+                <div
+                  className="sky-consent-banner"
+                  role="status"
+                  key={item.operationId}
+                >
+                  <p>
+                    This mark save was rejected because this paper has reached
+                    its mark-operation limit. These submitted details were not
+                    saved by this attempt; copy them before leaving the desk.
+                    Existing marks can still be removed.
+                  </p>
+                  <p
+                    style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                  >
+                    Passage: {item.input.quote}
+                  </p>
+                  <p>
+                    Color: {item.input.color}; style: {item.input.style}
+                  </p>
+                  <p
+                    style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                  >
+                    Note: {item.input.note ?? "(none)"}
+                  </p>
+                  <button
+                    className="sky-quiet-btn"
+                    aria-label={`Dismiss rejected save details: ${item.input.quote}`}
+                    onClick={() => {
+                      const retained =
+                        quotaRejectedSaves.current.get(activeKey) || [];
+                      const remaining = retained.filter(
+                        save => save.operationId !== item.operationId
+                      );
+                      if (remaining.length)
+                        quotaRejectedSaves.current.set(activeKey, remaining);
+                      else quotaRejectedSaves.current.delete(activeKey);
+                      setMarkOperationVersion(value => value + 1);
+                      updateDirty();
+                    }}
+                  >
+                    Dismiss rejected save details
+                  </button>
+                </div>
+              ))}
+              {quotaRejectedRestores.current.get(activeKey)?.map(item => (
+                <div className="sky-consent-banner" role="status" key={item.id}>
+                  <p>
+                    Undo could not restore this mark because this paper has
+                    reached its mark-operation limit. Existing marks can still
+                    be removed. These details are not saved; copy them before
+                    leaving the desk.
+                  </p>
+                  <p
+                    style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                  >
+                    Passage: {item.quote}
+                  </p>
+                  <p>
+                    Color: {item.color}; style: {item.style || "highlight"}
+                  </p>
+                  {item.note !== null && (
+                    <p
+                      style={{
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      Note: {item.note}
+                    </p>
+                  )}
+                  <button
+                    className="sky-quiet-btn"
+                    aria-label={`Dismiss retained details: ${item.quote}`}
+                    onClick={() => {
+                      const retained =
+                        quotaRejectedRestores.current.get(activeKey) || [];
+                      const remaining = retained.filter(
+                        mark => mark.id !== item.id
+                      );
+                      if (remaining.length)
+                        quotaRejectedRestores.current.set(activeKey, remaining);
+                      else quotaRejectedRestores.current.delete(activeKey);
+                      setMarkOperationVersion(value => value + 1);
+                      updateDirty();
+                    }}
+                  >
+                    Dismiss retained details
+                  </button>
+                </div>
+              ))}
               <div className="sky-modal-actions">
                 <button
                   className="sky-quiet-btn"

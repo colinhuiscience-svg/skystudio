@@ -2364,18 +2364,60 @@ export const PAPER_ANNOTATION_OPERATION_LIMIT = 100_000;
 const canonicalAnnotationOperationId =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
 
+// InnoDB can deadlock on gap locks between different users even when each
+// user is serialized. Retry only a database-confirmed deadlock victim, never
+// an ambiguous network/commit error, and restart the entire transaction.
+function isAnnotationDeadlock(error: unknown) {
+  const seen = new Set<object>();
+  let current = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const details = current as {
+      code?: unknown;
+      errno?: unknown;
+      cause?: unknown;
+    };
+    if (details.code === "ER_LOCK_DEADLOCK" || details.errno === 1213)
+      return true;
+    current = details.cause;
+  }
+  return false;
+}
+
+async function retryAnnotationDeadlock<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt >= 2 || !isAnnotationDeadlock(error)) throw error;
+      await new Promise(resolve =>
+        setTimeout(resolve, 10 * (attempt + 1) + Math.floor(Math.random() * 15))
+      );
+    }
+  }
+}
+
 export async function annotationRetryReady() {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
   try {
-    // This checks table existence without reading any user's ledger entries.
+    // Check every required column without reading any user's ledger entries.
+    // An incompatible partial/older schema is an error, not ready or absent.
     await db
-      .select({ operationId: paperAnnotationOperations.operationId })
+      .select({
+        userId: paperAnnotationOperations.userId,
+        operationId: paperAnnotationOperations.operationId,
+        paperId: paperAnnotationOperations.paperId,
+        requestFingerprint: paperAnnotationOperations.requestFingerprint,
+        annotationId: paperAnnotationOperations.annotationId,
+        allocationNumber: paperAnnotationOperations.allocationNumber,
+        createdAt: paperAnnotationOperations.createdAt,
+      })
       .from(paperAnnotationOperations)
       .limit(0);
     return { ready: true as const };
   } catch (error) {
-  // Drizzle can wrap the MySQL/TiDB driver error in one or more causes.
+    // Drizzle can wrap the MySQL/TiDB driver error in one or more causes.
     // A cycle or any other error must fail closed rather than claim absence.
     const visited = new Set<object>();
     let cause: unknown = error;
@@ -2438,65 +2480,76 @@ export async function addPaperAnnotationOnce(
   const note = input.note || null;
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
-  return db.transaction(async tx => {
-    // Match the existing user -> paper lock order. The user lock serializes
-    // operation IDs and quota allocations, even across different papers.
-    await lockActiveUser(tx, userId);
-    const paper = (
-      await tx
-        .select({ id: savedPapers.id })
-        .from(savedPapers)
-        .where(and(eq(savedPapers.id, paperId), eq(savedPapers.userId, userId)))
-        .limit(1)
-        .for("update")
-    )[0];
-    if (!paper) throw new Error("PAPER_NOT_FOUND");
-
-    // The array unambiguously fingerprints the exact stored values with a
-    // version tag, without retaining quote or note plaintext in the ledger.
-    const requestFingerprint = createHash("sha256")
-      .update(JSON.stringify([1, paperId, quote, color, style, note]), "utf8")
-      .digest("hex");
-    const operation = (
-      await tx
-        .select({
-          requestFingerprint: paperAnnotationOperations.requestFingerprint,
-          annotationId: paperAnnotationOperations.annotationId,
-        })
-        .from(paperAnnotationOperations)
-        .where(
-          and(
-            eq(paperAnnotationOperations.userId, userId),
-            eq(paperAnnotationOperations.operationId, operationId)
-          )
-        )
-        .limit(1)
-    )[0];
-    if (operation) {
-      if (operation.requestFingerprint !== requestFingerprint)
-        throw new Error("ANNOTATION_OPERATION_CONFLICT");
-      const annotation = (
+  return retryAnnotationDeadlock(() =>
+    db.transaction(async tx => {
+      // Match the existing user -> paper lock order. The user lock serializes
+      // operation IDs and quota allocations, even across different papers.
+      await lockActiveUser(tx, userId);
+      const paper = (
         await tx
-          .select({ id: paperAnnotations.id })
-          .from(paperAnnotations)
+          .select({ id: savedPapers.id })
+          .from(savedPapers)
+          .where(
+            and(eq(savedPapers.id, paperId), eq(savedPapers.userId, userId))
+          )
+          .limit(1)
+          .for("update")
+      )[0];
+      if (!paper) throw new Error("PAPER_NOT_FOUND");
+
+      // The array unambiguously fingerprints the exact stored values with a
+      // version tag, without retaining quote or note plaintext in the ledger.
+      const requestFingerprint = createHash("sha256")
+        .update(JSON.stringify([1, paperId, quote, color, style, note]), "utf8")
+        .digest("hex");
+      const operation = (
+        await tx
+          .select({
+            requestFingerprint: paperAnnotationOperations.requestFingerprint,
+            annotationId: paperAnnotationOperations.annotationId,
+          })
+          .from(paperAnnotationOperations)
           .where(
             and(
-              eq(paperAnnotations.id, operation.annotationId),
-              eq(paperAnnotations.userId, userId),
-              eq(paperAnnotations.paperId, paperId)
+              eq(paperAnnotationOperations.userId, userId),
+              eq(paperAnnotationOperations.operationId, operationId)
             )
           )
           .limit(1)
+          // TiDB's ordinary REPEATABLE READ sees the transaction-start snapshot
+          // even after waiting for the user mutex; replay needs a current read.
+          .for("update")
       )[0];
-      return {
-        status: annotation ? ("saved" as const) : ("deleted" as const),
-        id: operation.annotationId,
-      };
-    }
+      if (operation) {
+        if (operation.requestFingerprint !== requestFingerprint)
+          throw new Error("ANNOTATION_OPERATION_CONFLICT");
+        const annotation = (
+          await tx
+            .select({ id: paperAnnotations.id })
+            .from(paperAnnotations)
+            .where(
+              and(
+                eq(paperAnnotations.id, operation.annotationId),
+                eq(paperAnnotations.userId, userId),
+                eq(paperAnnotations.paperId, paperId)
+              )
+            )
+            .limit(1)
+            .for("update")
+        )[0];
+        return {
+          status: annotation ? ("saved" as const) : ("deleted" as const),
+          id: operation.annotationId,
+        };
+      }
 
-    const count = (
-      await tx
-        .select({ total: sql<number>`count(*)` })
+      // This indexed current read sees the newest allocation even when the
+      // transaction waited for the user lock. Tombstones keep the sequence
+      // monotonic; the user mutex serializes allocations even for an empty paper.
+      const latest = await tx
+        .select({
+          allocationNumber: paperAnnotationOperations.allocationNumber,
+        })
         .from(paperAnnotationOperations)
         .where(
           and(
@@ -2504,35 +2557,43 @@ export async function addPaperAnnotationOnce(
             eq(paperAnnotationOperations.paperId, paperId)
           )
         )
-    )[0];
-    const total = Number(count?.total);
-    if (!Number.isSafeInteger(total) || total < 0)
-      throw new Error("ANNOTATION_OPERATION_COUNT_INVALID");
-    if (total >= PAPER_ANNOTATION_OPERATION_LIMIT)
-      throw new Error("ANNOTATION_OPERATION_LIMIT");
+        .orderBy(desc(paperAnnotationOperations.allocationNumber))
+        .limit(1)
+        .for("update");
+      const lastAllocation = latest.length ? latest[0].allocationNumber : 0;
+      if (
+        typeof lastAllocation !== "number" ||
+        !Number.isSafeInteger(lastAllocation) ||
+        lastAllocation < (latest.length ? 1 : 0)
+      )
+        throw new Error("ANNOTATION_OPERATION_COUNT_INVALID");
+      if (lastAllocation >= PAPER_ANNOTATION_OPERATION_LIMIT)
+        throw new Error("ANNOTATION_OPERATION_LIMIT");
 
-    const inserted = await tx.insert(paperAnnotations).values({
-      userId,
-      paperId,
-      quote,
-      color,
-      style,
-      note,
-    });
-    const id = Number(inserted[0].insertId);
-    if (!Number.isSafeInteger(id) || id <= 0)
-      throw new Error("ANNOTATION_INSERT_RESULT_INVALID");
-    // Inserting the ledger in this transaction ensures its failure rolls back
-    // the mark instead of allowing a duplicate on retry.
-    await tx.insert(paperAnnotationOperations).values({
-      userId,
-      operationId,
-      paperId,
-      requestFingerprint,
-      annotationId: id,
-    });
-    return { status: "saved" as const, id };
-  });
+      const inserted = await tx.insert(paperAnnotations).values({
+        userId,
+        paperId,
+        quote,
+        color,
+        style,
+        note,
+      });
+      const id = Number(inserted[0].insertId);
+      if (!Number.isSafeInteger(id) || id <= 0)
+        throw new Error("ANNOTATION_INSERT_RESULT_INVALID");
+      // Inserting the ledger in this transaction ensures its failure rolls back
+      // the mark instead of allowing a duplicate on retry.
+      await tx.insert(paperAnnotationOperations).values({
+        userId,
+        operationId,
+        paperId,
+        requestFingerprint,
+        annotationId: id,
+        allocationNumber: lastAllocation + 1,
+      });
+      return { status: "saved" as const, id };
+    })
+  );
 }
 
 export async function removePaperAnnotation(

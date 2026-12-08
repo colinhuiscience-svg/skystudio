@@ -389,11 +389,19 @@ export const paperAnnotationOperations = mysqlTable(
     }).notNull(),
     // Deliberately not a foreign key: annotation deletion must not erase replay state.
     annotationId: int("annotationId").notNull(),
+    // Monotonic within a user/paper, including deleted marks; supports a
+    // bounded indexed quota check instead of scanning the whole ledger.
+    allocationNumber: int("allocationNumber").notNull(),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
   },
   table => ({
     operationPk: primaryKey({ columns: [table.userId, table.operationId] }),
     paperIdx: index("paper_annotation_operations_paper_idx").on(table.paperId),
+    allocationIdx: uniqueIndex("paper_annotation_operations_allocation_idx").on(
+      table.userId,
+      table.paperId,
+      table.allocationNumber
+    ),
   })
 );
 

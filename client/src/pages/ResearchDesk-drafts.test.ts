@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { readFileSync } from "node:fs";
 import postcss from "postcss";
+import { TRPCClientError } from "@trpc/client";
 import ResearchDesk from "./ResearchDesk";
 
 type Paper = {
@@ -48,6 +49,8 @@ const fixture = vi.hoisted(() => ({
   retryReady: false,
   retryResponse: undefined as unknown,
   toasts: [] as string[],
+  effects: [] as { effect: () => void | (() => void); deps?: unknown[] }[],
+  dirtyChange: vi.fn(),
   refetch: vi.fn(async () => ({})),
   fetchAnnotations: vi.fn(
     async (_input: { paperId: number }, _options?: unknown) => [] as Mark[]
@@ -79,7 +82,9 @@ vi.mock("react", async importOriginal => {
       return fixture.slots[index];
     },
     useMemo: (factory: () => unknown) => factory(),
-    useEffect: () => {},
+    useEffect: (effect: () => void | (() => void), deps?: unknown[]) => {
+      fixture.effects.push({ effect, deps });
+    },
   };
 });
 
@@ -154,9 +159,11 @@ type Node = { type: unknown; props: Record<string, any> };
 let tree: unknown;
 function render() {
   fixture.cursor = 0;
+  fixture.effects = [];
   tree = ResearchDesk({
     user: {},
     showToast: text => fixture.toasts.push(text),
+    onDirtyChange: fixture.dirtyChange,
   });
 }
 function nodes(value?: any): Node[] {
@@ -214,7 +221,12 @@ async function refreshLegacyList() {
     expect(text(tree)).toContain("Saved marks refreshed.");
   });
 }
-function settle(name: string, result: unknown, success = true) {
+function settle(
+  name: string,
+  result: unknown,
+  success = true,
+  error = new Error("synthetic error")
+) {
   const request = fixture.sent.filter(item => item.name === name).at(-1);
   if (!request) throw new Error(`Missing mutation: ${name}`);
   fixture.pending[name] = false;
@@ -222,8 +234,8 @@ function settle(name: string, result: unknown, success = true) {
     request.hook.onSuccess?.(result, request.input);
     request.call.onSuccess?.(result, request.input);
   } else {
-    request.hook.onError?.(new Error("synthetic error"), request.input);
-    request.call.onError?.(new Error("synthetic error"), request.input);
+    request.hook.onError?.(error, request.input);
+    request.call.onError?.(error, request.input);
   }
   render();
 }
@@ -235,6 +247,43 @@ function expectDraft(quote: string, comment: string) {
   expect(passage().props.value).toBe(quote);
   expect(note().props.value).toBe(comment);
 }
+function expectNavigationWarning(dirty: boolean) {
+  fixture.dirtyChange.mockClear();
+  const add = window.addEventListener as ReturnType<typeof vi.fn>;
+  add.mockClear();
+  const effect = fixture.effects.find(
+    item => item.deps?.[1] === fixture.dirtyChange
+  );
+  expect(effect).toBeDefined();
+  const cleanup = effect!.effect();
+  expect(fixture.dirtyChange).toHaveBeenCalledWith(dirty);
+  const listener = add.mock.calls.find(call => call[0] === "beforeunload")?.[1];
+  expect(listener).toBeTypeOf("function");
+  const event = { preventDefault: vi.fn(), returnValue: undefined as unknown };
+  listener(event);
+  expect(event.preventDefault).toHaveBeenCalledTimes(dirty ? 1 : 0);
+  if (dirty) expect(event.returnValue).toBe("");
+  cleanup?.();
+}
+function rejectedSaveNotices() {
+  return nodes().filter(
+    node =>
+      node.props.role === "status" &&
+      text(node.props.children).includes("This mark save was rejected")
+  );
+}
+const quotaError = () =>
+  TRPCClientError.from({
+    error: {
+      code: -32012,
+      message: "ANNOTATION_OPERATION_LIMIT",
+      data: {
+        code: "PRECONDITION_FAILED",
+        httpStatus: 412,
+        path: "research.annotateOnce",
+      },
+    },
+  });
 function prepareRemoval() {
   fixture.marks = [
     {
@@ -263,6 +312,8 @@ beforeEach(() => {
   fixture.retryReady = false;
   fixture.retryResponse = undefined;
   fixture.toasts = [];
+  fixture.effects = [];
+  fixture.dirtyChange.mockReset();
   fixture.refetch.mockClear();
   fixture.refetch.mockImplementation(async () => ({
     isSuccess: true,
@@ -300,6 +351,8 @@ beforeEach(() => {
   vi.stubGlobal("window", {
     speechSynthesis: { cancel: vi.fn() },
     getSelection: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
   });
   render();
   openPaper("Paper One");
@@ -384,6 +437,176 @@ describe("Paper Desk annotation drafts, synthetic RPC completion", () => {
     expect(button("Undo removal").props.disabled).toBe(true);
   });
 
+  it("resolves a quota-rejected undo, retaining its details while allowing other marks to be removed", () => {
+    fixture.retryReady = true;
+    render();
+    prepareRemoval();
+    fixture.marks = [
+      {
+        id: 10,
+        paperId: 1,
+        quote: "Beta method",
+        color: "green",
+        style: "underline",
+        note: "another mark",
+      },
+    ];
+    render();
+    compose("Gamma", "A separate draft");
+    click("Undo removal");
+    openPaper("Paper Two");
+    settle("annotateOnce", null, false, quotaError());
+    expect(text(tree)).not.toContain("original");
+    openPaper("Paper One");
+    expect(fixture.toasts.some(message => message.includes("limit"))).toBe(
+      true
+    );
+    expect(button("Save mark").props.disabled).toBe(false);
+    expect(field("Delete annotation: Beta method").props.disabled).toBe(false);
+    expect(text(tree)).toContain("Undo could not restore");
+    expect(text(tree)).toContain("Alpha finding");
+    expect(text(tree)).toContain("original");
+    expect(text(tree)).toContain("yellow");
+    expect(text(tree)).toContain("highlight");
+    expectDraft("Gamma", "A separate draft");
+    field("Delete annotation: Beta method").props.onClick();
+    render();
+    expect(fixture.sent.at(-1)).toMatchObject({
+      name: "delete",
+      input: { id: 10 },
+    });
+    fixture.marks = [];
+    settle("delete", { status: "removed" });
+    expect(text(tree)).toContain("Alpha finding");
+    expect(text(tree)).toContain("original");
+    openPaper("Paper Two");
+    expect(text(tree)).not.toContain("Undo could not restore");
+    openPaper("Paper One");
+    expect(text(tree)).toContain("Alpha finding");
+    expect(text(tree)).toContain("original");
+    click("Undo removal");
+    expect(fixture.sent.at(-1)?.input).toMatchObject({
+      paperId: 1,
+      quote: "Beta method",
+      color: "green",
+      style: "underline",
+      note: "another mark",
+    });
+  });
+
+  it("retains multiple rejected marks independently until dismissed", () => {
+    fixture.retryReady = true;
+    render();
+    prepareRemoval();
+    click("Undo removal");
+    settle("annotateOnce", null, false, quotaError());
+    expect(text(tree)).toContain("unsaved or unconfirmed changes");
+    openPaper("Paper Two");
+    const one = nodes().find(
+      node =>
+        node.props.className === "research-result saved" &&
+        text(node.props.children).includes("Paper One")
+    );
+    expect(text(one?.props.children)).toContain("Unsaved or unconfirmed edits");
+    expect(text(tree)).not.toContain("Undo could not restore");
+    openPaper("Paper One");
+    fixture.marks = [
+      {
+        id: 10,
+        paperId: 1,
+        quote: "Beta method",
+        color: "green",
+        style: "underline",
+        note: "another mark",
+      },
+    ];
+    render();
+    field("Delete annotation: Beta method").props.onClick();
+    render();
+    fixture.marks = [];
+    settle("delete", { status: "removed" });
+    click("Undo removal");
+    settle("annotateOnce", null, false, quotaError());
+    expect(text(tree)).toContain("original");
+    expect(text(tree)).toContain("another mark");
+    field("Dismiss retained details: Alpha finding").props.onClick();
+    render();
+    expect(text(tree)).not.toContain("original");
+    expect(text(tree)).toContain("another mark");
+    expect(text(tree)).toContain("unsaved or unconfirmed changes");
+    field("Dismiss retained details: Beta method").props.onClick();
+    render();
+    expect(text(tree)).not.toContain("Undo could not restore");
+    expect(text(tree)).not.toContain("unsaved or unconfirmed changes");
+  });
+
+  it("clears retained quota details if the mark is later restored", () => {
+    fixture.retryReady = true;
+    render();
+    prepareRemoval();
+    click("Undo removal");
+    const rejectedId = fixture.sent.at(-1)?.input.operationId;
+    settle("annotateOnce", null, false, quotaError());
+    click("Undo removal");
+    expect(fixture.sent.at(-1)?.input.operationId).not.toBe(rejectedId);
+    settle("annotateOnce", { status: "saved", id: 55 });
+    expect(text(tree)).not.toContain("Undo could not restore");
+    expect(text(tree)).not.toContain("unsaved or unconfirmed changes");
+    expect(button("Undo removal").props.disabled).toBe(true);
+  });
+
+  it("keeps an uncertain restore's ID until a later definitive quota rejection", () => {
+    fixture.retryReady = true;
+    render();
+    prepareRemoval();
+    fixture.marks = [
+      {
+        id: 10,
+        paperId: 1,
+        quote: "Beta method",
+        color: "green",
+        style: "underline",
+        note: null,
+      },
+    ];
+    render();
+    click("Undo removal");
+    const operationId = fixture.sent.at(-1)?.input.operationId;
+    settle("annotateOnce", null, false, new Error("connection dropped"));
+    expect(field("Delete annotation: Beta method").props.disabled).toBe(true);
+    click("Undo removal");
+    expect(fixture.sent.at(-1)?.input.operationId).toBe(operationId);
+    settle("annotateOnce", null, false, quotaError());
+    expect(field("Delete annotation: Beta method").props.disabled).toBe(false);
+    expect(text(tree)).toContain("Undo could not restore");
+    expect(text(tree)).toContain("original");
+  });
+
+  it.each([
+    new Error("connection dropped"),
+    new Error("ANNOTATION_OPERATION_LIMIT"),
+    Object.assign(new Error("ANNOTATION_OPERATION_LIMIT"), {
+      data: { code: "INTERNAL_SERVER_ERROR" },
+    }),
+    Object.assign(new Error("request failed: ANNOTATION_OPERATION_LIMIT"), {
+      data: { code: "PRECONDITION_FAILED" },
+    }),
+  ])("retains the safe restore identity for ambiguous errors: %s", error => {
+    fixture.retryReady = true;
+    render();
+    prepareRemoval();
+    click("Undo removal");
+    const operationId = fixture.sent.at(-1)?.input.operationId;
+    settle("annotateOnce", null, false, error);
+    expect(text(tree)).toContain("original mark and its note are retained");
+    expect(text(tree)).not.toContain("Undo could not restore");
+    openPaper("Paper Two");
+    openPaper("Paper One");
+    click("Undo removal");
+    expect(fixture.sent.at(-1)?.input.operationId).toBe(operationId);
+    expect(fixture.sent.at(-1)?.input.note).toBe("original");
+  });
+
   it("does not allow a legacy retry until the saved list has been refreshed", async () => {
     compose("Alpha finding", "Keep this");
     click("Save mark");
@@ -433,6 +656,371 @@ describe("Paper Desk annotation drafts, synthetic RPC completion", () => {
     expect(fixture.sent.at(-1)?.input.operationId).toBe(operationId);
     settle("annotateOnce", { status: "saved", id: 53 });
     expectDraft("", "");
+  });
+
+  it("resolves a definitive quota rejection without discarding the submitted draft", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "Keep this");
+    click("Save mark");
+    const rejectedId = fixture.sent.at(-1)?.input.operationId;
+
+    settle("annotateOnce", null, false, quotaError());
+    expectDraft("Alpha finding", "Keep this");
+    expect(text(tree)).toContain("unsaved or unconfirmed changes");
+    expect(text(tree)).not.toContain("previous mark save was not confirmed");
+    expect(fixture.toasts.at(-1)).toContain("mark-operation limit");
+
+    click("Save mark");
+    expect(fixture.sent.at(-1)?.input.operationId).not.toBe(rejectedId);
+    expect(fixture.sent.at(-1)?.input).toMatchObject({
+      quote: "Alpha finding",
+      note: "Keep this",
+    });
+  });
+
+  it("keeps newer draft fields and other paper edits when a save is quota-rejected", () => {
+    fixture.retryReady = true;
+    fixture.marks = [
+      {
+        id: 10,
+        paperId: 1,
+        quote: "Gamma",
+        color: "yellow",
+        style: "highlight",
+        note: null,
+      },
+    ];
+    render();
+    compose("Alpha finding", "Original");
+    click("Method");
+    change(
+      nodes().find(node => node.props.id === "annotation-style")!,
+      "underline"
+    );
+    click("Save mark");
+    const rejectedId = fixture.sent.at(-1)?.input.operationId;
+    compose("Beta method", "Newer note");
+    click("Finding");
+    change(
+      nodes().find(node => node.props.id === "annotation-style")!,
+      "highlight"
+    );
+    openPaper("Paper Two");
+    compose("Delta method", "Other paper");
+
+    settle("annotateOnce", null, false, quotaError());
+    expectDraft("Delta method", "Other paper");
+    openPaper("Paper One");
+    expectDraft("Beta method", "Newer note");
+    expect(button("Finding").props["aria-pressed"]).toBe(true);
+    expect(
+      nodes().find(node => node.props.id === "annotation-style")?.props.value
+    ).toBe("highlight");
+    expect(rejectedSaveNotices()).toHaveLength(1);
+    const retained = text(rejectedSaveNotices()[0].props.children);
+    expect(retained).toContain("not saved");
+    expect(retained).toContain("Passage: Alpha finding");
+    expect(retained).toContain("Note: Original");
+    expect(retained).toContain("Color: green; style: underline");
+    expect(text(tree)).not.toContain("previous mark save was not confirmed");
+    expect(text(tree)).toContain("unsaved or unconfirmed changes");
+    expect(field("Delete annotation: Gamma").props.disabled).toBe(false);
+    field("Delete annotation: Gamma").props.onClick();
+    render();
+    fixture.marks = [];
+    settle("delete", { status: "removed" });
+    expect(rejectedSaveNotices()).toHaveLength(1);
+    expectDraft("Beta method", "Newer note");
+    click("Save mark");
+    expect(fixture.sent.at(-1)?.input.operationId).not.toBe(rejectedId);
+    expect(fixture.sent.at(-1)?.input).toMatchObject({
+      paperId: 1,
+      quote: "Beta method",
+      note: "Newer note",
+      color: "yellow",
+      style: "highlight",
+    });
+  });
+
+  it("retains a cleared submitted draft and warns on navigation until dismissal", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "Original");
+    click("Save mark");
+    compose("", "");
+    click("Method");
+    change(
+      nodes().find(node => node.props.id === "annotation-style")!,
+      "underline"
+    );
+    expect(text(tree)).toContain("unsaved or unconfirmed changes");
+    openPaper("Paper Two");
+    click("Finding");
+    change(
+      nodes().find(node => node.props.id === "annotation-style")!,
+      "highlight"
+    );
+    settle("annotateOnce", null, false, quotaError());
+    expectDraft("", "");
+    expect(button("Finding").props["aria-pressed"]).toBe(true);
+    expect(rejectedSaveNotices()).toHaveLength(0);
+    expectNavigationWarning(true);
+    const one = nodes().find(
+      node =>
+        node.props.className === "research-result saved" &&
+        text(node.props.children).includes("Paper One")
+    );
+    expect(text(one?.props.children)).toContain("Unsaved or unconfirmed edits");
+    openPaper("Paper One");
+    expectDraft("", "");
+    expect(button("Method").props["aria-pressed"]).toBe(true);
+    expect(
+      nodes().find(node => node.props.id === "annotation-style")?.props.value
+    ).toBe("underline");
+    expect(text(rejectedSaveNotices()[0]?.props.children)).toContain(
+      "Passage: Alpha finding"
+    );
+    expect(text(rejectedSaveNotices()[0]?.props.children)).toContain(
+      "Note: Original"
+    );
+    expect(text(rejectedSaveNotices()[0]?.props.children)).toContain(
+      "Color: yellow; style: highlight"
+    );
+    expect(text(tree)).not.toContain("previous mark save was not confirmed");
+    field("Dismiss rejected save details: Alpha finding").props.onClick();
+    render();
+    expect(rejectedSaveNotices()).toHaveLength(0);
+    expect(text(tree)).not.toContain("unsaved or unconfirmed changes");
+    expectNavigationWarning(false);
+  });
+
+  it("keeps the rejected snapshot after later edits and even a successful new save until dismissed", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "Original");
+    click("Save mark");
+    settle("annotateOnce", null, false, quotaError());
+    expect(rejectedSaveNotices()).toHaveLength(1);
+    compose("Beta method", "New draft");
+    expect(text(rejectedSaveNotices()[0].props.children)).toContain(
+      "Note: Original"
+    );
+    click("Save mark");
+    settle("annotateOnce", { status: "saved", id: 55 });
+    expectDraft("", "");
+    expect(rejectedSaveNotices()).toHaveLength(1);
+    expectNavigationWarning(true);
+    field("Dismiss rejected save details: Alpha finding").props.onClick();
+    render();
+    expectNavigationWarning(false);
+  });
+
+  it("keeps quota-rejected saves independently scoped to each paper", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "First snapshot");
+    click("Save mark");
+    compose("", "");
+    settle("annotateOnce", null, false, quotaError());
+    openPaper("Paper Two");
+    expect(rejectedSaveNotices()).toHaveLength(0);
+    compose("Delta method", "Second snapshot");
+    click("Save mark");
+    compose("", "");
+    settle("annotateOnce", null, false, quotaError());
+    expect(text(rejectedSaveNotices()[0].props.children)).toContain(
+      "Note: Second snapshot"
+    );
+    field("Dismiss rejected save details: Delta method").props.onClick();
+    render();
+    expectNavigationWarning(true);
+    openPaper("Paper One");
+    expect(rejectedSaveNotices()).toHaveLength(1);
+    expect(text(rejectedSaveNotices()[0].props.children)).toContain(
+      "Note: First snapshot"
+    );
+    field("Dismiss rejected save details: Alpha finding").props.onClick();
+    render();
+    expectNavigationWarning(false);
+  });
+
+  it("only resolves the rejected paper's operation and retains another paper's retry ID", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "First paper");
+    click("Save mark");
+    const firstId = fixture.sent.at(-1)?.input.operationId;
+    settle("annotateOnce", null, false, new Error("connection dropped"));
+    openPaper("Paper Two");
+    compose("Delta method", "Second paper");
+    click("Save mark");
+    settle("annotateOnce", null, false, quotaError());
+    expectDraft("Delta method", "Second paper");
+    expect(text(tree)).not.toContain("previous mark save was not confirmed");
+
+    openPaper("Paper One");
+    expectDraft("Alpha finding", "First paper");
+    expect(text(tree)).toContain("previous mark save was not confirmed");
+    click("Retry previous mark");
+    expect(fixture.sent.at(-1)?.input.operationId).toBe(firstId);
+    settle("annotateOnce", null, false, quotaError());
+    expectDraft("Alpha finding", "First paper");
+    expect(text(tree)).not.toContain("previous mark save was not confirmed");
+  });
+
+  it("retains same-payload rejections separately by operation identity, without stale duplicates", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "Original");
+    click("Save mark");
+    const first = fixture.sent.at(-1)!;
+    settle("annotateOnce", null, false, new Error("connection dropped"));
+    click("Retry previous mark");
+    const retry = fixture.sent.at(-1)!;
+    expect(retry.input.operationId).toBe(first.input.operationId);
+    compose("", "");
+    settle("annotateOnce", null, false, quotaError());
+    first.call.onError?.(quotaError(), first.input);
+    render();
+    expect(rejectedSaveNotices()).toHaveLength(1);
+
+    compose("Alpha finding", "Original");
+    click("Save mark");
+    const second = fixture.sent.at(-1)!;
+    expect(second.input.operationId).not.toBe(first.input.operationId);
+    compose("", "");
+    settle("annotateOnce", null, false, quotaError());
+    expect(rejectedSaveNotices()).toHaveLength(2);
+    const dismissButtons = nodes().filter(
+      node =>
+        node.props["aria-label"] ===
+        "Dismiss rejected save details: Alpha finding"
+    );
+    expect(dismissButtons).toHaveLength(2);
+    dismissButtons[0].props.onClick();
+    render();
+    retry.call.onError?.(quotaError(), retry.input);
+    render();
+    expect(rejectedSaveNotices()).toHaveLength(1);
+    expectNavigationWarning(true);
+    field("Dismiss rejected save details: Alpha finding").props.onClick();
+    render();
+    expect(rejectedSaveNotices()).toHaveLength(0);
+    expectNavigationWarning(false);
+  });
+
+  it("ignores stale success and quota callbacks without clearing a newer save or its composer", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "Original");
+    click("Save mark");
+    const first = fixture.sent.at(-1)!;
+    settle("annotateOnce", null, false, quotaError());
+    click("Save mark");
+    const second = fixture.sent.at(-1)!;
+    expect(second.input.operationId).not.toBe(first.input.operationId);
+    first.call.onSuccess?.({ status: "saved", id: 54 }, first.input);
+    first.call.onError?.(quotaError(), first.input);
+    render();
+    expectDraft("Alpha finding", "Original");
+    expect(rejectedSaveNotices()).toHaveLength(1);
+    settle("annotateOnce", null, false, new Error("connection dropped"));
+    click("Retry previous mark");
+    expect(fixture.sent.at(-1)?.input.operationId).toBe(
+      second.input.operationId
+    );
+  });
+
+  it.each(["save", "restore"])(
+    "dismisses the %s rejection without losing the other kind of retained details",
+    first => {
+      fixture.retryReady = true;
+      render();
+      prepareRemoval();
+      click("Undo removal");
+      settle("annotateOnce", null, false, quotaError());
+      compose("Alpha finding", "Different submitted note");
+      click("Save mark");
+      compose("", "");
+      settle("annotateOnce", null, false, quotaError());
+      expect(rejectedSaveNotices()).toHaveLength(1);
+      expect(text(tree)).toContain("Undo could not restore");
+      const dismissSave = () =>
+        field("Dismiss rejected save details: Alpha finding").props.onClick();
+      const dismissRestore = () =>
+        field("Dismiss retained details: Alpha finding").props.onClick();
+      (first === "save" ? dismissSave : dismissRestore)();
+      render();
+      expectNavigationWarning(true);
+      if (first === "save") {
+        expect(rejectedSaveNotices()).toHaveLength(0);
+        expect(text(tree)).toContain("Undo could not restore");
+        dismissRestore();
+      } else {
+        expect(rejectedSaveNotices()).toHaveLength(1);
+        expect(text(tree)).not.toContain("Undo could not restore");
+        dismissSave();
+      }
+      render();
+      expectNavigationWarning(false);
+    }
+  );
+
+  it.each([
+    new Error("connection dropped"),
+    new Error("ANNOTATION_OPERATION_LIMIT"),
+    Object.assign(new Error("ANNOTATION_OPERATION_LIMIT"), {
+      data: { code: "INTERNAL_SERVER_ERROR" },
+    }),
+    Object.assign(new Error("request failed: ANNOTATION_OPERATION_LIMIT"), {
+      data: { code: "PRECONDITION_FAILED" },
+    }),
+  ])("retains a normal save's identity for an ambiguous error: %s", error => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "Original");
+    click("Save mark");
+    const operationId = fixture.sent.at(-1)?.input.operationId;
+    compose("Beta method", "Newer note");
+
+    settle("annotateOnce", null, false, error);
+    expectDraft("Beta method", "Newer note");
+    expect(text(tree)).toContain("previous mark save was not confirmed");
+    expect(fixture.toasts.at(-1)).toContain("could not be confirmed");
+    const count = fixture.sent.length;
+    click("Save mark");
+    expect(fixture.sent).toHaveLength(count);
+    openPaper("Paper Two");
+    openPaper("Paper One");
+    expectDraft("Beta method", "Newer note");
+    click("Retry previous mark");
+    expect(fixture.sent.at(-1)?.input).toMatchObject({
+      operationId,
+      quote: "Alpha finding",
+      note: "Original",
+    });
+  });
+
+  it("does not clear a newer pending save on a stale quota callback", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "Original");
+    click("Save mark");
+    const rejected = fixture.sent.at(-1)!;
+    settle("annotateOnce", null, false, quotaError());
+    compose("Beta method", "Newer note");
+    click("Save mark");
+    const newerId = fixture.sent.at(-1)?.input.operationId;
+    expect(newerId).not.toBe(rejected.input.operationId);
+
+    rejected.call.onError?.(quotaError(), rejected.input);
+    render();
+    settle("annotateOnce", null, false, new Error("connection dropped"));
+    expectDraft("Beta method", "Newer note");
+    expect(text(tree)).toContain("previous mark save was not confirmed");
+    click("Retry previous mark");
+    expect(fixture.sent.at(-1)?.input.operationId).toBe(newerId);
   });
 
   it("reuses the unresolved key after editing and reverting, and reconciles different drafts separately", () => {
