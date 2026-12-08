@@ -40,6 +40,8 @@ export function authErrorMessage(message: string) {
     return "The beta access window has closed.";
   if (message.includes("EMAIL_ORIGIN_UNCONFIGURED"))
     return "Email links are not available yet. The SKY owner needs to finish email-link setup. Your account still requires verification.";
+  if (message.includes("EMAIL_SERVICE_UNAVAILABLE"))
+    return "The verification email service is temporarily unavailable. Please try again later or contact the SKY owner. New accounts still require email verification.";
   if (
     message.includes("EMAIL_DELIVERY_UNAVAILABLE") ||
     message.includes("RESEND_API_KEY") ||

@@ -197,7 +197,7 @@ describe("beta supporting UI regression contracts", () => {
     expect(auth).not.toContain("submitConcierge");
     expect(auth).not.toContain("conciergeInput");
     expect(auth).toContain("/auth#signup");
-    expect(auth).toContain("Qwen-only");
+    expect(auth).toContain("SKY0.1");
     expect(auth).toMatch(/not free or\s+unlimited/);
     expect(auth).toContain("auth-concierge-panel");
   });
@@ -301,6 +301,21 @@ describe("beta supporting UI regression contracts", () => {
     expect(
       formatTeamError("CONCIERGE_PROVIDER_ERROR:private provider detail")
     ).not.toContain("private provider detail");
+  });
+
+  it("identifies the signup email service outage without exposing internal details", () => {
+    for (const error of [
+      "EMAIL_SERVICE_UNAVAILABLE",
+      "TRPCClientError: EMAIL_SERVICE_UNAVAILABLE",
+    ]) {
+      const message = authErrorMessage(error);
+      expect(message).toMatch(/verification email service/i);
+      expect(message).toMatch(/email verification/i);
+      expect(message).not.toContain("EMAIL_SERVICE_UNAVAILABLE");
+    }
+    expect(authErrorMessage("DATABASE_UNAVAILABLE")).toBe(
+      "Account access is temporarily unavailable. Please try again later."
+    );
   });
 
   it("enforces sender allowance, exact two-person consent, credits and fail-closed status", () => {
