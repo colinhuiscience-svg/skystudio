@@ -1,14 +1,7 @@
-/* Public flight homepage only. Preserve all other public and Studio routes. */
+/* Homepage-only cloud flight. Other public pages and the Studio are untouched. */
 .site-shell.site-shell--flight {
   background-color: #c1d8e5;
-  background-image:
-    linear-gradient(
-      to bottom,
-      rgba(220, 237, 243, 0.85) 0,
-      rgba(220, 237, 243, 0.6) 78px,
-      rgba(220, 237, 243, 0) 180px
-    ),
-    var(--sky-clouds);
+  background-image: var(--sky-clouds);
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
@@ -19,12 +12,10 @@
   padding: 0;
 }
 
-/* The approved header floats over the sky, without a second top toolbar. */
+/* Brand/navigation chrome always paints above the decorative flight. */
 .site-shell.site-shell--flight > .site-header {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+  inset: 0 0 auto;
   z-index: 50;
   height: 78px;
   min-height: 78px;
@@ -35,9 +26,17 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-/* Outrank the later utility rule without changing the notice or other routes. */
-.sky-static-preview-notice ~ .site-shell.site-shell--flight > .site-header {
-  position: fixed;
+.site-shell.site-shell--flight > .site-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    rgba(220, 235, 241, 0.9),
+    rgba(220, 235, 241, 0.65) 65%,
+    rgba(220, 235, 241, 0)
+  );
+  pointer-events: none;
 }
 .site-shell.site-shell--flight > .site-header .site-nav a,
 .site-shell.site-shell--flight > .site-header .site-signin {
@@ -50,36 +49,45 @@
 .site-shell.site-shell--flight > .site-header .site-menu-button {
   min-height: 44px;
   min-width: 44px;
+  border-radius: 3px;
+}
+.site-shell.site-shell--flight > .site-header :is(a, button):focus-visible {
+  outline: 3px solid #28738e;
+  outline-offset: 4px;
 }
 
 .sky-flight-journey {
   --flight-ink: #182b37;
   --flight-copy: #2d444f;
-  --flight-rule: #9fb8c0;
-  --flight-paper: #eaf1ef;
+  --flight-rule: #bdc9c6;
+  --flight-paper: #f7f5ed;
   --flight-header-height: 78px;
-  --flight-stage-top: 86px;
-  --flight-stage-height: calc(100svh - 100px);
+  --flight-stage-top: var(--flight-header-height);
+  --flight-stage-height: calc(100svh - var(--flight-stage-top));
   --flight-toolbar-height: 52px;
+  --flight-gutter: clamp(24px, 4.5vw, 80px);
   position: relative;
-  padding-top: var(--flight-stage-top);
-  color: var(--flight-ink);
   isolation: isolate;
+  padding-top: var(--flight-header-height);
+  overflow-x: clip;
+  color: var(--flight-ink);
 }
 
-/* Bottom-right flight itinerary; only the controls have small reading surfaces. */
+/* A quiet, reachable itinerary. No glass surface or decorative status icons. */
 .sky-flight-toolbar {
   position: fixed;
-  left: calc(42% + 20px);
-  right: 24px;
-  bottom: max(16px, env(safe-area-inset-bottom));
   top: auto;
+  left: var(--flight-gutter);
+  right: var(--flight-gutter);
+  bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: var(--flight-toolbar-height);
   min-width: 0;
+  max-width: 1120px;
+  margin-inline: auto;
   padding: 4px 0;
   background: transparent;
   border: 0;
@@ -97,7 +105,7 @@
 .sky-flight-itinerary {
   display: flex;
   flex: 1 1 auto;
-  gap: 2px;
+  gap: 3px;
   margin: 0;
   min-width: 0;
   overflow-x: auto;
@@ -116,10 +124,10 @@
   min-width: 44px;
   min-height: 44px;
   padding: 8px 10px;
-  border: 0;
+  border: 1px solid rgba(118, 148, 158, 0.18);
   border-radius: 3px;
   color: var(--flight-copy);
-  background: rgba(234, 241, 239, 0.68);
+  background: var(--flight-paper);
   font: 600 11px/1.4 var(--font-ui);
   text-decoration: none;
   white-space: nowrap;
@@ -128,157 +136,163 @@
   font: 500 10px/1.4 var(--font-meta);
 }
 .sky-flight-itinerary a[aria-current] {
-  background: #182b37;
-  color: #eaf1ef;
+  background: var(--flight-ink);
+  color: var(--flight-paper);
+  border-color: var(--flight-ink);
 }
 .sky-flight-itinerary a:hover:not([aria-current]) {
-  background: #eaf1ef;
+  background: #e9eeea;
 }
 .sky-flight-motion-control {
   flex: 0 0 auto;
   min-width: 44px;
   min-height: 44px;
   max-width: 154px;
-  padding: 8px 10px;
-  border: 1px solid rgba(118, 148, 158, 0.55);
+  padding: 8px 12px;
+  border: 1px solid #9fb4b8;
   border-radius: 3px;
-  background: rgba(234, 241, 239, 0.86);
-  color: #182b37;
+  background: var(--flight-paper);
+  color: var(--flight-ink);
   font: 600 11px/1.4 var(--font-ui);
   cursor: pointer;
 }
 .sky-flight-motion-control:hover {
-  background: #eaf1ef;
+  background: #e9eeea;
 }
 .sky-flight-motion-control:disabled {
   opacity: 1;
   cursor: default;
 }
 
-/* Stage precedes chapters in the DOM; negative flow space shares one skyline. */
+/* One full-width sticky sky. It never receives pointer input. */
 .sky-flight-stage {
   position: sticky;
   top: var(--flight-stage-top);
+  z-index: 0;
   width: 100%;
   height: var(--flight-stage-height);
   min-height: 0;
   overflow: clip;
+  background: var(--flight-sky, var(--sky-clouds)) center / cover no-repeat;
   pointer-events: none;
-  z-index: 0;
 }
-.sky-flight-scene-rail {
+.sky-flight-scene-frame {
   position: absolute;
-  inset: 0 0 0 42%;
+  inset: 0;
+  pointer-events: none;
 }
 .sky-flight-scene,
 .sky-flight-static {
   position: relative;
   width: 100%;
   height: 100%;
+  pointer-events: none;
 }
 .sky-flight-canvas {
   display: block;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  /* The world dissolves into the real sky rather than ending as a pasted panel. */
-  -webkit-mask-image:
-    linear-gradient(90deg, transparent, #000 13%, #000 93%, transparent),
-    linear-gradient(0deg, transparent, #000 16%, #000 84%, transparent);
-  mask-image:
-    linear-gradient(90deg, transparent, #000 13%, #000 93%, transparent),
-    linear-gradient(0deg, transparent, #000 16%, #000 84%, transparent);
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
 }
 .sky-flight-scene .sky-flight-static,
 .sky-flight-scene__fallback {
   position: absolute;
   inset: 0;
 }
+/* Scene readiness only affects the decorative fallback, never HTML content. */
 .sky-flight-scene[data-scene-ready="true"] .sky-flight-static,
 .sky-flight-scene[data-scene-ready="true"] .sky-flight-scene__fallback {
   display: none;
 }
-.sky-flight-static {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 .sky-flight-static img {
-  width: min(90%, 760px);
-  height: auto;
-  max-height: 85%;
-  object-fit: contain;
-  border-radius: 3px;
-}
-.sky-flight-static > span {
-  position: absolute;
-  left: 8%;
-  bottom: 14%;
-  width: fit-content;
-  padding: 8px 12px;
-  background: rgba(234, 241, 239, 0.86);
-  color: #182b37;
-  font: 500 21px/1.2 var(--font-display);
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
 }
 .sky-flight-scene-caption {
   position: absolute;
-  left: calc(42% + 24px);
-  right: 28px;
-  bottom: 82px;
+  left: var(--flight-gutter);
+  right: var(--flight-gutter);
+  bottom: 86px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 20px;
-  color: #182b37;
+  color: var(--flight-ink);
   font: 600 10px/1.5 var(--font-meta);
 }
 .sky-flight-scene-caption span {
   padding: 5px 8px;
-  background: rgba(234, 241, 239, 0.68);
+  background: var(--flight-paper);
+  border-radius: 3px;
+}
+
+/* The renderer briefly fades this cloud-colored veil and the chapter wrapper.
+   Its camera-cover state raises only decoration; links stay operable beneath it. */
+.sky-flight-camera-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  background: #edf3f3;
+  opacity: 0;
+  pointer-events: none;
+}
+.sky-flight-journey[data-camera-cover="true"] .sky-flight-stage {
+  z-index: 5;
+  background: transparent;
+}
+.sky-flight-journey[data-camera-cover="true"] .sky-flight-camera-veil {
+  z-index: 4;
 }
 .sky-flight-chapters {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   margin-top: calc(-1 * var(--flight-stage-height));
   pointer-events: none;
 }
 .sky-flight-chapter {
   display: flex;
   align-items: center;
-  min-height: max(720px, var(--flight-stage-height));
-  padding: clamp(64px, 9vh, 120px) clamp(24px, 4.5vw, 72px);
+  min-height: max(760px, var(--flight-stage-height));
+  padding: clamp(60px, 9vh, 112px) var(--flight-gutter)
+    clamp(104px, 13vh, 156px);
   scroll-margin-top: calc(var(--flight-header-height) + 24px);
 }
+.sky-flight-chapter--right {
+  justify-content: flex-end;
+}
 .sky-flight-copy {
+  --flight-arrival-x: -52px;
   position: relative;
   isolation: isolate;
-  width: min(40%, 600px);
+  width: min(46%, 620px);
   min-width: 0;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
+  padding: clamp(28px, 3vw, 46px);
+  color: var(--flight-ink);
+  background: rgba(247, 245, 237, 0.96);
+  border: 1px solid rgba(118, 148, 158, 0.2);
+  border-radius: 3px;
+  box-shadow: none;
   pointer-events: auto;
   text-align: left;
-  transition: transform 440ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-/* Local, feathered atmospheric contrast: no outlined or opaque paper panel. */
+.sky-flight-chapter--right .sky-flight-copy {
+  --flight-arrival-x: 52px;
+}
+/* A real alpha-cloud bank softly joins the paper to the sky. No synthetic blobs,
+   masks on text, frosted glass, or readiness-dependent visibility. */
 .sky-flight-copy::before {
   content: "";
   position: absolute;
-  inset: -64px -56px;
+  inset: -64px -76px;
   z-index: -1;
+  background: var(--flight-cloud-bank, none) center / 100% 100% no-repeat;
+  opacity: 0.72;
   pointer-events: none;
-  background: radial-gradient(
-    ellipse at 38% 48%,
-    rgba(234, 241, 239, 0.78) 0%,
-    rgba(234, 241, 239, 0.62) 42%,
-    rgba(234, 241, 239, 0.26) 62%,
-    rgba(234, 241, 239, 0) 78%
-  );
 }
 .sky-flight-kicker {
   display: flex;
@@ -286,49 +300,50 @@
   gap: 8px 18px;
   margin-bottom: 24px;
   color: #1f4a5a;
-  font: 600 10px/1.5 var(--font-meta);
-  letter-spacing: 0.09em;
+  font: 600 11px/1.5 var(--font-meta);
+  letter-spacing: 0.075em;
   text-transform: uppercase;
 }
 .sky-flight-kicker span {
-  color: #2d444f;
+  color: var(--flight-copy);
 }
 .site-shell .sky-flight-copy h1 {
-  margin: 0 0 26px;
-  max-width: 10ch;
-  color: #182b37;
-  font: 500 clamp(58px, 5.55vw, 76px) / 0.98 var(--font-display);
-  letter-spacing: -0.052em;
+  margin: 0 0 28px;
+  max-width: 9ch;
+  color: var(--flight-ink);
+  font: 650 clamp(64px, 6.6vw, 108px) / 0.95 var(--font-display);
+  letter-spacing: -0.055em;
   overflow-wrap: normal;
   word-break: normal;
   text-wrap: pretty;
 }
 .site-shell .sky-flight-copy h2 {
-  margin: 0 0 24px;
-  max-width: 17ch;
-  color: #182b37;
-  font: 500 clamp(40px, 3.95vw, 54px) / 1.04 var(--font-display);
-  letter-spacing: -0.04em;
+  margin: 0 0 26px;
+  max-width: 16ch;
+  color: var(--flight-ink);
+  font: 650 clamp(44px, 4.6vw, 72px) / 1.01 var(--font-display);
+  letter-spacing: -0.045em;
   overflow-wrap: normal;
   word-break: normal;
   text-wrap: pretty;
 }
 .site-shell .sky-flight-copy p {
   margin: 0 0 24px;
-  color: #2d444f;
+  color: var(--flight-copy);
   font: 450 17px/1.65 var(--font-ui);
   text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
 .site-shell .sky-flight-copy .sky-flight-lead {
-  max-width: 40ch;
-  font-size: 18px;
+  max-width: 48ch;
+  font-size: 19px;
   line-height: 1.6;
 }
 .sky-flight-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 20px;
+  gap: 12px 20px;
   margin: 28px 0 24px;
 }
 .sky-flight-actions > a {
@@ -336,6 +351,39 @@
   max-width: 100%;
   white-space: normal;
   text-align: center;
+}
+.sky-flight-journey :is(.site-primary-button, .site-secondary-button) {
+  min-height: 44px;
+  border-radius: 3px;
+  padding: 12px 16px;
+  box-shadow: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.sky-flight-journey .site-primary-button {
+  background: var(--flight-ink);
+  color: var(--flight-paper);
+}
+.sky-flight-journey .site-primary-button:hover {
+  background: #294653;
+  color: var(--flight-paper);
+  box-shadow: none;
+}
+.sky-flight-journey .site-secondary-button {
+  color: var(--flight-ink);
+  background: #f7f5ed;
+  border: 1px solid #9fb4b8;
+}
+.sky-flight-journey .site-secondary-button:hover {
+  background: #e9eeea;
+}
+.sky-flight-journey .site-text-link {
+  color: #24586b;
+  font-size: 13px;
+  line-height: 1.5;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
 }
 .site-shell .sky-flight-copy .sky-flight-small {
   font-size: 13px;
@@ -371,14 +419,15 @@
 }
 .site-shell .sky-flight-departure p {
   margin-bottom: 12px;
-  font: 500 26px/1.2 var(--font-display);
+  font: 600 28px/1.2 var(--font-display);
 }
 .sky-flight-departure a,
 .sky-flight-arrival-links a,
 .sky-flight-credit a {
-  color: #1f4a5a;
+  color: #24586b;
   font-weight: 600;
   text-underline-offset: 4px;
+  overflow-wrap: anywhere;
 }
 .sky-flight-heading-example,
 .sky-flight-peer-example {
@@ -389,7 +438,7 @@
 .sky-flight-heading-example strong {
   display: block;
   margin-bottom: 14px;
-  font: 500 27px/1.2 var(--font-display);
+  font: 600 29px/1.2 var(--font-display);
 }
 .site-shell .sky-flight-heading-example p,
 .site-shell .sky-flight-peer-example p {
@@ -397,13 +446,13 @@
   margin: 0;
 }
 
-/* Labelled product illustrations may retain a compact, legible reading surface. */
+/* Interactive examples remain ordinary HTML, labelled as illustrations. */
 .sky-flight-example {
   margin-bottom: 24px;
   padding: 20px;
   border: 1px solid var(--flight-rule);
   border-radius: 3px;
-  background: rgba(240, 244, 239, 0.92);
+  background: #efefe7;
 }
 .sky-flight-example-heading {
   display: flex;
@@ -414,7 +463,7 @@
   margin-bottom: 16px;
   border-bottom: 1px solid var(--flight-rule);
   color: #1f4a5a;
-  font: 600 9px/1.5 var(--font-meta);
+  font: 600 10px/1.5 var(--font-meta);
 }
 .sky-flight-example-heading > span {
   display: inline-flex;
@@ -426,18 +475,18 @@
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 18px;
-  color: #2d444f;
-  font: 600 10px/1.5 var(--font-meta);
+  color: var(--flight-copy);
+  font: 600 11px/1.5 var(--font-meta);
 }
 .sky-flight-evidence-flow > span:not(:last-child)::after {
   content: "/";
   margin-left: 12px;
-  color: #2d444f;
+  color: var(--flight-copy);
 }
 .site-shell .sky-flight-example .sky-flight-passage {
   font-size: 16px;
   margin-bottom: 16px;
-  color: #182b37;
+  color: var(--flight-ink);
 }
 .sky-flight-mark--yellow {
   background: #eddaa5;
@@ -461,21 +510,21 @@
   min-width: 44px;
   min-height: 44px;
   padding: 8px 10px;
-  color: #182b37;
+  color: var(--flight-ink);
   border: 1px solid #93abad;
-  background: #eaf1ef;
+  background: var(--flight-paper);
   border-radius: 3px;
   font: 600 12px/1.4 var(--font-ui);
   cursor: pointer;
 }
 .sky-flight-mark-tools button[aria-pressed="true"],
 .sky-flight-guide-toggle[aria-pressed="true"] {
-  border-color: #182b37;
+  border-color: var(--flight-ink);
   background: #d4e4e5;
 }
 .sky-flight-mark-tools button:hover:not(:disabled),
 .sky-flight-guide-toggle:hover {
-  border-color: #182b37;
+  border-color: var(--flight-ink);
 }
 .sky-flight-mark-tools button:disabled {
   opacity: 1;
@@ -492,11 +541,11 @@
 }
 .sky-flight-example small {
   display: block;
-  color: #2d444f;
-  font: 500 11px/1.6 var(--font-ui);
+  color: var(--flight-copy);
+  font: 500 12px/1.6 var(--font-ui);
 }
 .site-shell .sky-flight-copy .sky-flight-guide-question {
-  font: 500 25px/1.25 var(--font-display);
+  font: 600 28px/1.25 var(--font-display);
 }
 .sky-flight-guide-toggle {
   margin-bottom: 18px;
@@ -510,8 +559,8 @@
 }
 .sky-flight-peer-example blockquote {
   margin: 0 0 16px;
-  color: #182b37;
-  font: 500 26px/1.25 var(--font-display);
+  color: var(--flight-ink);
+  font: 600 29px/1.25 var(--font-display);
 }
 .site-shell .sky-flight-facts p {
   font-size: 14px;
@@ -522,19 +571,22 @@
   margin: 28px 0;
 }
 .sky-flight-school-process li {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
+  display: flex;
   gap: 14px;
   padding: 18px 0;
   border-top: 1px solid var(--flight-rule);
 }
 .sky-flight-school-process li > span {
+  flex: 0 0 26px;
   padding-top: 3px;
   color: #1f4a5a;
-  font: 600 10px/1.5 var(--font-meta);
+  font: 600 11px/1.5 var(--font-meta);
+}
+.sky-flight-school-process li > div {
+  min-width: 0;
 }
 .sky-flight-school-process strong {
-  color: #182b37;
+  color: var(--flight-ink);
   font-weight: 600;
 }
 .site-shell .sky-flight-school-process p {
@@ -542,18 +594,21 @@
   margin: 6px 0 0;
 }
 
-/* Plans and FAQ remain in the left column; long content determines real height. */
+/* Long plans and FAQs get a comfortable paper reading width, not a pinned rail.
+   Their actual content height controls native scroll; no internal scroll boxes. */
 .sky-flight-chapter--wide {
   min-height: 0;
   align-items: flex-start;
   padding-block: clamp(72px, 9vw, 128px);
 }
 .sky-flight-chapter--wide .sky-flight-copy {
-  width: min(43%, 620px);
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  background: transparent;
+  width: min(100%, 880px);
+  margin-inline: auto;
+  padding: clamp(28px, 4vw, 56px);
+}
+.sky-flight-chapter--wide .sky-flight-copy::before {
+  inset-inline: -48px;
+  opacity: 0.48;
 }
 .sky-flight-free {
   display: flex;
@@ -565,11 +620,11 @@
   border-block: 1px solid var(--flight-rule);
 }
 .sky-flight-free > strong {
-  font: 500 26px/1.2 var(--font-display);
+  font: 600 30px/1.2 var(--font-display);
 }
 .sky-flight-free > span {
-  color: #2d444f;
-  font-size: 13px;
+  color: var(--flight-copy);
+  font-size: 14px;
   line-height: 1.65;
 }
 .sky-flight-free > a {
@@ -577,8 +632,8 @@
 }
 .sky-flight-plan-list article {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(140px, 0.65fr) minmax(0, 2fr);
+  gap: 18px 28px;
   padding: 30px 0;
   border-bottom: 1px solid var(--flight-rule);
 }
@@ -587,22 +642,24 @@
 }
 .sky-flight-plan-list h3 {
   margin: 0 0 8px;
-  color: #182b37;
-  font: 500 32px/1.15 var(--font-display);
+  color: var(--flight-ink);
+  font: 650 34px/1.15 var(--font-display);
 }
 .sky-flight-plan-list .sky-flight-price {
+  color: var(--flight-ink);
   font: 600 15px/1.5 var(--font-ui);
 }
 .sky-flight-plan-list article > div:nth-child(2) > strong {
-  color: #182b37;
-  font-size: 13px;
+  color: var(--flight-ink);
+  font-size: 15px;
   line-height: 1.5;
 }
 .site-shell .sky-flight-plan-list p {
   margin: 10px 0 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 .sky-flight-plan-list .site-secondary-button {
+  grid-column: 2;
   width: fit-content;
   max-width: 100%;
   min-height: 44px;
@@ -623,14 +680,14 @@
 }
 .site-shell .sky-flight-copy .site-school-plan h2 {
   max-width: none;
-  font-size: 34px;
+  font-size: 36px;
   margin-bottom: 12px;
 }
-/* Three-class specificity wins over late .site-shell .site-feature-row p. */
+/* Outrank later shared feature-row type without affecting the reference page. */
 .site-shell .sky-flight-copy .site-school-plan p {
   margin: 0;
-  color: #2d444f;
-  font-size: 14px;
+  color: var(--flight-copy);
+  font-size: 15px;
   line-height: 1.65;
 }
 .sky-flight-copy .site-school-plan .site-feature-index,
@@ -656,7 +713,7 @@
   margin-top: 30px;
 }
 .site-shell .sky-flight-pricing-notes p {
-  font-size: 13px;
+  font-size: 14px;
   margin-bottom: 16px;
 }
 .sky-flight-faq-list {
@@ -672,13 +729,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 72px;
-  padding: 20px 0;
-  color: #182b37;
-  font: 500 clamp(23px, 2vw, 28px) / 1.25 var(--font-display);
+  min-height: 76px;
+  padding: 22px 0;
+  color: var(--flight-ink);
+  font: 600 clamp(24px, 2.5vw, 32px) / 1.25 var(--font-display);
   list-style: none;
   cursor: pointer;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .sky-flight-faq summary::-webkit-details-marker {
   display: none;
@@ -693,11 +750,12 @@
   transform: rotate(45deg);
 }
 .site-shell .sky-flight-faq p {
-  margin: 0 0 24px;
-  font-size: 15px;
+  margin: 0 0 26px;
+  max-width: 72ch;
+  font-size: 16px;
 }
 .sky-flight-faq a {
-  color: #1f4a5a;
+  color: #24586b;
   text-underline-offset: 3px;
 }
 .sky-flight-arrival-links {
@@ -712,10 +770,18 @@
   min-height: 44px;
   font-size: 13px;
 }
+.sky-flight-static-notice {
+  margin-block: 24px;
+  padding-block: 20px;
+  border-block: 1px solid var(--flight-rule);
+}
 .site-shell .sky-flight-copy .sky-flight-credit {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.65;
   margin-top: 32px;
+}
+.sky-flight-journey :is(button, a) {
+  touch-action: manipulation;
 }
 .sky-flight-journey :is(button, .site-primary-button, .site-secondary-button) {
   min-height: 44px;
@@ -737,88 +803,73 @@
   outline-offset: -3px;
 }
 
-/* The hook also supports Safari/older browsers without scroll-driven CSS. */
+/* Keyboard reading is immediate, even if a scroll-driven transition was active.
+   The renderer owns this attribute; all links and controls remain HTML. */
+.sky-flight-journey[data-keyboard-reading="true"] .sky-flight-copy,
+.sky-flight-journey .sky-flight-copy:focus-within {
+  transition: none !important;
+  transform: none !important;
+}
+
+/* One chapter-state transition system, not a second scroll-timeline animation.
+   Content is never hidden while waiting for JS or WebGL. Dense reference rows
+   remain still; only the story panels move through the flight. */
 @media (prefers-reduced-motion: no-preference) {
   .sky-flight-journey[data-motion="on"]
     .sky-flight-chapter:not(.sky-flight-chapter--wide)
     .sky-flight-copy {
-    transition: transform 420ms cubic-bezier(0.23, 1, 0.32, 1);
+    transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .sky-flight-journey[data-motion="on"]
     .sky-flight-chapter:not(
       .sky-flight-chapter--wide
     )[data-chapter-state="upcoming"]
     .sky-flight-copy {
-    transform: translateY(18px);
+    transform: translate3d(var(--flight-arrival-x), 36px, 0);
   }
   .sky-flight-journey[data-motion="on"]
     .sky-flight-chapter:not(
       .sky-flight-chapter--wide
     )[data-chapter-state="past"]
     .sky-flight-copy {
-    transform: translateY(-8px);
+    transform: translate3d(0, -20px, 0);
   }
   .sky-flight-journey[data-motion="on"]
     .sky-flight-chapter:not(
       .sky-flight-chapter--wide
     )[data-chapter-state="active"]
+    .sky-flight-copy,
+  .sky-flight-journey[data-motion="on"]
+    .sky-flight-chapter:not(.sky-flight-chapter--wide):focus-within
     .sky-flight-copy {
-    transform: translateY(0);
+    transform: none;
   }
 }
 
-/* Progressive text arrival; it never hides content and avoids moving plan/FAQ rows. */
-@keyframes sky-flight-copy-arrive {
-  from {
-    transform: translateY(18px);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) and (min-width: 801px) {
-    .sky-flight-journey[data-motion="on"]
-      .sky-flight-chapter:not(.sky-flight-chapter--wide)
-      .sky-flight-copy {
-      animation: sky-flight-copy-arrive linear both;
-      animation-timeline: view(block);
-      animation-range: entry 0% entry 90%;
-    }
-  }
-}
-
-/* Reading mode keeps all content, without sticky scenery or empty travel space. */
+/* Reading preference retains the sky photograph but removes travel spacing. */
 .sky-flight-journey[data-motion="off"] .sky-flight-toolbar {
   position: sticky;
   top: var(--flight-header-height);
   left: auto;
   right: auto;
   bottom: auto;
-  margin: 0 clamp(24px, 4.5vw, 72px);
-  background: transparent;
+  margin-inline: var(--flight-gutter);
 }
 .sky-flight-journey[data-motion="off"] .sky-flight-stage {
   position: relative;
   top: auto;
-  height: min(34vw, 320px);
-  min-height: 160px;
+  height: clamp(160px, 26vw, 280px);
   z-index: 0;
 }
-.sky-flight-journey[data-motion="off"] .sky-flight-scene-rail {
-  inset: 0;
-}
-.sky-flight-journey[data-motion="off"] .sky-flight-scene-caption,
-.sky-flight-journey[data-motion="off"] .sky-flight-static > span {
+.sky-flight-journey[data-motion="off"] .sky-flight-scene-caption {
   display: none;
 }
-.sky-flight-journey[data-motion="off"] .sky-flight-static img {
-  width: auto;
-  max-width: 100%;
-  max-height: 92%;
+.sky-flight-journey[data-motion="off"] .sky-flight-camera-veil {
+  display: none;
 }
 .sky-flight-journey[data-motion="off"] .sky-flight-chapters {
   margin-top: 0;
+  opacity: 1 !important;
 }
 .sky-flight-journey[data-motion="off"] .sky-flight-chapter {
   min-height: 0;
@@ -828,17 +879,17 @@
   );
 }
 .sky-flight-journey[data-motion="off"] .sky-flight-copy {
-  width: 100%;
-  max-width: 820px;
+  width: min(100%, 880px);
   margin-inline: auto;
   animation: none;
+  transition: none;
   transform: none;
 }
 .sky-flight-journey[data-motion="off"] .sky-flight-copy h1 {
   max-width: 14ch;
 }
-.sky-flight-journey[data-motion="off"] .sky-flight-copy::before {
-  inset-inline: -24px;
+.sky-flight-journey[data-motion="off"] :is(button, a):active:not(:disabled) {
+  transform: none;
 }
 
 @media (max-width: 1100px) {
@@ -860,9 +911,9 @@
     max-height: calc(100dvh - 110px);
     overflow-y: auto;
     padding: 10px;
-    border: 1px solid #9fb8c0;
-    border-radius: 4px;
-    background: #eaf1ef;
+    border: 1px solid #9fb4b8;
+    border-radius: 3px;
+    background: #f7f5ed;
     box-shadow: 0 12px 28px rgba(24, 43, 55, 0.08);
   }
   .site-shell.site-shell--flight > .site-header .site-nav.open {
@@ -880,9 +931,7 @@
     gap: 10px;
   }
   .sky-flight-toolbar {
-    left: calc(42% + 12px);
-    right: 16px;
-    gap: 8px;
+    gap: 6px;
   }
   .sky-flight-motion-control {
     max-width: 120px;
@@ -890,29 +939,36 @@
   .sky-flight-itinerary a {
     padding-inline: 8px;
   }
-  .sky-flight-chapter {
-    padding-inline: 32px;
-  }
   .sky-flight-copy {
-    width: 40%;
+    padding: 28px;
   }
   .site-shell .sky-flight-copy h1 {
-    font-size: clamp(52px, 6.5vw, 68px);
+    font-size: clamp(62px, 7.4vw, 82px);
   }
   .site-shell .sky-flight-copy h2 {
-    font-size: clamp(38px, 4.7vw, 48px);
+    font-size: clamp(44px, 5.3vw, 58px);
   }
 }
 
+/* Mobile keeps a continuing compact upper flight. Real sticky chrome determines
+   the native reading line; reduced-motion and short screens remain unpinned. */
 @media (max-width: 800px) {
   .sky-flight-journey {
-    --flight-stage-top: 78px;
-    --flight-stage-height: 34svh;
+    --flight-gutter: 24px;
+    --flight-stage-top: calc(
+      var(--flight-header-height) + var(--flight-toolbar-height)
+    );
+    --flight-stage-height: clamp(150px, 24svh, 220px);
   }
   .sky-flight-toolbar {
-    left: 16px;
-    right: 16px;
+    position: sticky;
+    top: var(--flight-header-height);
+    left: auto;
+    right: auto;
+    bottom: auto;
     gap: 8px;
+    margin-inline: 16px;
+    background: #dcebf1;
   }
   .sky-flight-itinerary a > span:last-child {
     display: none;
@@ -925,19 +981,15 @@
     font-size: 10px;
   }
   .sky-flight-stage {
-    z-index: 2;
+    position: sticky;
+    top: var(--flight-stage-top);
     height: var(--flight-stage-height);
-    background:
-      linear-gradient(rgba(193, 216, 229, 0.14), rgba(193, 216, 229, 0.14)),
-      var(--sky-clouds) center / cover;
-  }
-  .sky-flight-scene-rail {
-    inset: 0;
+    z-index: 3;
   }
   .sky-flight-scene-caption {
     left: 16px;
     right: 16px;
-    bottom: 10px;
+    bottom: 12px;
     font-size: 9px;
   }
   .sky-flight-scene-caption span:last-child {
@@ -949,44 +1001,39 @@
   .sky-flight-chapter,
   .sky-flight-chapter--wide {
     min-height: 0;
-    padding: 56px 28px;
+    padding: 36px var(--flight-gutter) 52px;
     scroll-margin-top: calc(
-      var(--flight-stage-top) + var(--flight-stage-height) + 24px
+      var(--flight-header-height) + var(--flight-toolbar-height) +
+        var(--flight-stage-height) + 24px
     );
   }
-  .sky-flight-copy,
+  .sky-flight-chapter .sky-flight-copy,
   .sky-flight-chapter--wide .sky-flight-copy {
+    --flight-arrival-x: 0px;
     width: 100%;
-    max-width: 640px;
+    max-width: 680px;
     margin-inline: auto;
-    padding: 0;
+    padding: 28px;
   }
   .sky-flight-copy::before {
-    inset: -48px -24px;
+    inset: -40px -24px;
+    opacity: 0.56;
+  }
+  .sky-flight-chapter--wide .sky-flight-copy::before {
+    inset-inline: -24px;
   }
   .site-shell .sky-flight-copy h1 {
     max-width: 12ch;
-    font-size: clamp(54px, 9.5vw, 76px);
+    font-size: clamp(60px, 10vw, 82px);
   }
   .site-shell .sky-flight-copy h2 {
-    font-size: clamp(38px, 7vw, 54px);
-  }
-  .sky-flight-stage .sky-flight-static img {
-    height: 100%;
-    max-height: 100%;
-    width: auto;
-    max-width: 100%;
-  }
-  .sky-flight-stage .sky-flight-static > span {
-    display: none;
+    font-size: clamp(42px, 7.5vw, 60px);
   }
   .sky-flight-journey[data-motion="off"] .sky-flight-toolbar {
-    margin-inline: 20px;
+    margin-inline: 16px;
   }
-  .sky-flight-journey[data-motion="off"] .sky-flight-chapter {
-    scroll-margin-top: calc(
-      var(--flight-header-height) + var(--flight-toolbar-height) + 24px
-    );
+  .sky-flight-journey[data-motion="off"] .sky-flight-stage {
+    height: var(--flight-stage-height);
   }
 }
 
@@ -1006,31 +1053,44 @@
   }
   .sky-flight-journey {
     --flight-header-height: 68px;
-    --flight-stage-top: 68px;
+    --flight-gutter: 20px;
+  }
+  .sky-flight-plan-list article {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .sky-flight-plan-list .site-secondary-button {
+    grid-column: 1;
   }
 }
 
 @media (max-width: 480px) {
-  .sky-flight-toolbar {
-    left: 12px;
-    right: 12px;
+  .sky-flight-journey {
+    --flight-gutter: 16px;
+  }
+  .sky-flight-toolbar,
+  .sky-flight-journey[data-motion="off"] .sky-flight-toolbar {
+    margin-inline: 12px;
     gap: 6px;
   }
   .sky-flight-itinerary a {
     padding-inline: 8px;
   }
-  .sky-flight-chapter,
-  .sky-flight-chapter--wide {
-    padding: 44px 20px;
+  .sky-flight-chapter .sky-flight-copy,
+  .sky-flight-chapter--wide .sky-flight-copy {
+    padding: 24px 20px;
   }
   .sky-flight-copy::before {
-    inset: -40px -20px;
+    inset: -36px -16px;
+  }
+  .sky-flight-chapter--wide .sky-flight-copy::before {
+    inset-inline: -16px;
   }
   .site-shell .sky-flight-copy h1 {
-    font-size: clamp(48px, 13vw, 62px);
+    font-size: clamp(52px, 13.2vw, 64px);
   }
   .site-shell .sky-flight-copy h2 {
-    font-size: clamp(36px, 10vw, 44px);
+    font-size: clamp(38px, 10.2vw, 48px);
   }
   .site-shell .sky-flight-copy p {
     font-size: 16px;
@@ -1042,16 +1102,13 @@
     padding: 16px;
   }
   .sky-flight-actions {
-    gap: 10px;
+    gap: 12px;
   }
   .sky-flight-actions .site-primary-button {
     width: 100%;
   }
-  .sky-flight-journey[data-motion="off"] .sky-flight-toolbar {
-    margin-inline: 12px;
-  }
-  .sky-flight-journey[data-motion="off"] .sky-flight-stage {
-    height: 180px;
+  .sky-flight-faq summary {
+    font-size: 25px;
   }
 }
 
@@ -1073,25 +1130,36 @@
   .site-shell.site-shell--flight > .site-header .site-header-cta svg {
     display: none;
   }
-  .sky-flight-chapter,
-  .sky-flight-chapter--wide {
-    padding-inline: 16px;
+  .sky-flight-journey {
+    --flight-gutter: 12px;
+  }
+  .sky-flight-chapter .sky-flight-copy,
+  .sky-flight-chapter--wide .sky-flight-copy {
+    padding-inline: 18px;
   }
   .site-shell .sky-flight-copy h1 {
-    font-size: 46px;
+    font-size: 50px;
   }
 }
 
-/* Short landscape screens prioritize readable normal-flow content over pinning. */
+/* Short landscape screens favor flowing content over a pinned flight. */
 @media (max-height: 560px) and (max-width: 950px) {
+  .sky-flight-toolbar {
+    position: sticky;
+    top: var(--flight-header-height);
+    left: auto;
+    right: auto;
+    bottom: auto;
+    margin-inline: var(--flight-gutter);
+    background: #dcebf1;
+  }
   .sky-flight-stage {
     position: relative;
     top: auto;
-    height: 170px;
-    min-height: 0;
+    height: 160px;
   }
-  .sky-flight-scene-rail {
-    inset: 0;
+  .sky-flight-scene-caption {
+    bottom: 12px;
   }
   .sky-flight-chapters {
     margin-top: 0;
@@ -1100,14 +1168,39 @@
   .sky-flight-chapter--wide {
     min-height: 0;
     padding-block: 36px;
-    scroll-margin-top: calc(var(--flight-header-height) + 24px);
+    scroll-margin-top: calc(
+      var(--flight-header-height) + var(--flight-toolbar-height) + 24px
+    );
   }
-  .sky-flight-copy,
+  .sky-flight-chapter .sky-flight-copy,
   .sky-flight-chapter--wide .sky-flight-copy {
+    --flight-arrival-x: 0px;
     width: 100%;
-    max-width: 640px;
+    max-width: 680px;
     margin-inline: auto;
   }
+}
+
+/* The static-preview notice has variable height. Leave its header and itinerary
+   in flow instead of guessing that height or covering the notice with chrome. */
+.sky-static-preview-notice ~ .site-shell.site-shell--flight > .site-header {
+  position: relative;
+  top: auto;
+}
+.sky-static-preview-notice
+  ~ .site-shell.site-shell--flight
+  .sky-flight-journey {
+  padding-top: 0;
+}
+.sky-static-preview-notice
+  ~ .site-shell.site-shell--flight
+  .sky-flight-toolbar {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  margin-inline: var(--flight-gutter);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1117,23 +1210,21 @@
     left: auto;
     right: auto;
     bottom: auto;
-    margin-inline: clamp(12px, 4.5vw, 72px);
+    margin-inline: var(--flight-gutter);
   }
   .sky-flight-stage {
     position: relative;
     top: auto;
-    height: min(34vw, 320px);
-    min-height: 160px;
-  }
-  .sky-flight-scene-rail {
-    inset: 0;
+    height: clamp(160px, 26vw, 280px);
+    z-index: 0;
   }
   .sky-flight-scene-caption,
-  .sky-flight-static > span {
+  .sky-flight-camera-veil {
     display: none;
   }
   .sky-flight-chapters {
     margin-top: 0;
+    opacity: 1 !important;
   }
   .sky-flight-chapter,
   .sky-flight-chapter--wide {
@@ -1145,20 +1236,17 @@
   }
   .sky-flight-copy,
   .sky-flight-chapter--wide .sky-flight-copy {
-    width: 100%;
-    max-width: 820px;
+    width: min(100%, 880px);
     margin-inline: auto;
+    transform: none;
   }
   .sky-flight-journey *,
   .sky-flight-journey *::before,
   .sky-flight-journey *::after {
-    animation: none;
-    transition: none;
+    animation: none !important;
+    transition: none !important;
   }
-  .sky-flight-journey
-    :is(button, a, .site-primary-button, .site-secondary-button):active:not(
-      :disabled
-    ),
+  .sky-flight-journey :is(button, a):active:not(:disabled),
   .sky-flight-copy {
     transform: none;
   }

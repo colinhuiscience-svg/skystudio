@@ -10,21 +10,13 @@ Source snapshot: 66ae50bd092ab2487caea3f53fbee7640920cdb9
 
 License: GNU General Public License version 2. The converted aircraft and source remain GPL-covered, not an attribution-only license. Full license: [C172P-LICENSE.txt](C172P-LICENSE.txt). Corresponding source, unchanged original textures, author notices and reproducible Assimp/Pillow conversion script: [c172p-source.zip](c172p-source.zip).
 
-SKY adaptation, 8 December 2026: AC3D converted using Assimp 5.3 to glTF 2.0; color/normal textures resized proportionally to a maximum of1024px and embedded; physical paint/glass materials, scale, orientation and scene lighting adapted at runtime. Ground equipment and alternate blurred propeller geometry are excluded at runtime. Native GLB contains44,969 triangles,136 meshes and13 embedded images;3,062,408bytes, without external image/buffer resources. This is detailed simulator-derived geometry, not a scanned or ray-traced aircraft. The miniature landscape is an illustrative scene, not a real school or map.
+SKY adaptation, 8 December 2026: AC3D converted using Assimp 5.3 to glTF 2.0; color/normal textures resized proportionally to a maximum of1024px and embedded; physical paint/glass materials, orientation and scene lighting adapted at runtime. Ground equipment and alternate blurred propeller geometry are excluded at runtime. Native GLB contains44,969 triangles,136 meshes and13 embedded images;3,062,408bytes, without external image/buffer resources. This is detailed simulator-derived geometry, not a scanned or ray-traced aircraft. The cloud flight is illustrative, not a real school, map, flight simulator or manufacturer endorsement.
 
-## Static poster and earlier lightweight aircraft
+## Existing sky photograph and photographic clouds
 
-“Small Airplane” by Vojtěch Balák, published12December2017 on Poly Pizza. Retained as the clearly static loading/reduced-motion fallback.
+The recognizable existing SKY background remains `../sky-clouds.webp`, unchanged. The cloud-only revision derives three alpha sheets from its actual photographic pixels: [clouds/cloud-bank.webp](clouds/cloud-bank.webp), [clouds/cloud-shelf.webp](clouds/cloud-shelf.webp) and [clouds/cloud-wisp.webp](clouds/cloud-wisp.webp). Blue sky is matted out and crop borders feathered; RGB source pixels are retained. No new image or video is generated. `scripts/build-flight-clouds.py` reproduces the crops and alpha treatment; [clouds/manifest.json](clouds/manifest.json) records the source hash, crops and file sizes. This adaptation does not assign a new license to the existing photograph.
 
-Source: https://poly.pizza/m/7cvx6ex-xfL
-
-License: Creative Commons Attribution3.0 Unported (CC BY3.0), https://creativecommons.org/licenses/by/3.0/
-
-Original model: https://static.poly.pizza/077afae1-24b7-4bac-a31d-53d367002a04.glb
-
-Original poster: https://static.poly.pizza/077afae1-24b7-4bac-a31d-53d367002a04.jpg
-
-The retained source poster is not recolored; it is a stylized low-poly rendering, not the detailed animated aircraft.
+Photographic cloud sheets provide bounded world-space depth, including software WebGL. Hardware may also render the volumetric layer below. The result is an illustrative browser cloudscape, not certified meteorological simulation or simulator-quality photorealism. Terrain, buildings, roads, vegetation, water and runway scenery from the earlier design have been removed from the current scene and their unused generated assets removed.
 
 ## Three.js atmospheric rendering
 
@@ -34,12 +26,16 @@ Reference: https://github.com/mrdoob/three.js/blob/dev/examples/webgl_volume_clo
 
 Three.js and Assimp are used as open-source rendering/conversion tools; no AI-generated video or paid media was used.
 
-## Photographic terrain
+## Earlier lightweight aircraft, retained attribution
 
-Aerial Grass Rock by Rob Tuytel, Poly Haven: https://polyhaven.com/a/aerial_grass_rock . Diffuse, OpenGL normal and roughness maps are locally resized to1024px WebP. Asset license CC0: https://polyhaven.com/license . Only actual material maps are used, not the website's rendered previews or branding. Coherent terrain, roads and architecture are deterministic SKY scene geometry, not a scanned map.
+“Small Airplane” by Vojtěch Balák, published12December2017 on Poly Pizza. Its model/poster remain as earlier assets with attribution; they are no longer displayed as the homepage loading/reduced-motion fallback. Current fallback is the existing sky photograph.
 
-## Textured woodland
+Source: https://poly.pizza/m/7cvx6ex-xfL
 
-EZ-Tree by Daniel Greenheck: https://github.com/dgreenheck/ez-tree . Pinned library1.1.0, MIT license; full notice: [EZ-TREE-LICENSE.txt](EZ-TREE-LICENSE.txt). Ash, oak and pine branch/leaf geometry is generated offline by `scripts/build-flight-forest.mjs`, normalized and instanced with varied placement, proportions and tint. Source leaf and bark atlases are locally resized; standard and low-power meshes are separately prepared. The full generation library and its unused texture set are not imported by the live page. Trees do not run an idle wind animation; idle motion remains the aircraft propeller only.
+License: Creative Commons Attribution3.0 Unported (CC BY3.0), https://creativecommons.org/licenses/by/3.0/
 
-Microsoft Flight Simulator was a user-provided fidelity reference, not an asset source or quality-equivalence claim. No proprietary simulator assets, AI-generated video, paid media, real-world school model or manufacturer endorsement is used.
+Original model: https://static.poly.pizza/077afae1-24b7-4bac-a31d-53d367002a04.glb
+
+Original poster: https://static.poly.pizza/077afae1-24b7-4bac-a31d-53d367002a04.jpg
+
+The retained source poster is not recolored; it is a stylized low-poly rendering, not the detailed animated aircraft. Earlier terrain/tree provenance remains in Git history; it is not part of the cloud-only live scene.

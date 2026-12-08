@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { ImprovedNoise } from "three/examples/jsm/math/ImprovedNoise.js";
+import { cloudTravel } from "./flightComposition";
 
 /** Ray-box traversal adapted from Three.js webgl_volume_cloud, MIT.
  * The bounded density field, daylight model and choreography are SKY-specific.
@@ -165,7 +166,7 @@ export function createFlightAtmosphere(
     texture,
     materials,
     update(camera, progress, target) {
-      const held = Math.min(progress, 6);
+      const held = cloudTravel(progress);
       group.position.set(target[0], target[1], target[2]);
       materials.forEach(material =>
         material.uniforms.cameraPos.value.copy(camera.position)

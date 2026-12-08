@@ -1,0 +1,50 @@
+{
+  "source": "../../sky-clouds.webp",
+  "source_sha256": "dd5f272423907053c81b96ae4a85b449d239410401ed39dd8cddc9ca6586eb48",
+  "method": "Unchanged photographic RGB, blue-sky alpha matte, soft crop-border feather",
+  "generated_imagery": false,
+  "sheets": [
+    {
+      "file": "cloud-bank.webp",
+      "dimensions": [
+        768,
+        432
+      ],
+      "bytes": 66566,
+      "source_crop": [
+        0,
+        0,
+        1920,
+        1080
+      ]
+    },
+    {
+      "file": "cloud-shelf.webp",
+      "dimensions": [
+        768,
+        432
+      ],
+      "bytes": 72390,
+      "source_crop": [
+        0,
+        390,
+        1220,
+        1076
+      ]
+    },
+    {
+      "file": "cloud-wisp.webp",
+      "dimensions": [
+        768,
+        432
+      ],
+      "bytes": 55828,
+      "source_crop": [
+        710,
+        310,
+        1910,
+        985
+      ]
+    }
+  ]
+}

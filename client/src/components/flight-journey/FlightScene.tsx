@@ -8,22 +8,19 @@ import type {
   Object3D,
   PerspectiveCamera,
   Scene,
-  Sprite,
-  SpriteMaterial,
   Texture,
   WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
-import { flightPose, clampFlightProgress } from "./flightTimeline";
+import { clampFlightProgress } from "./flightTimeline";
 import { smoothFlightProgress } from "./flightMotion";
-import { createFlightForest } from "./flightForest";
-import { sceneryProgress, flightGroundPose } from "./flightComposition";
-import { applyFlightHaze } from "./flightHaze";
+import { cloudFlightPose, flightSceneChapter } from "./flightComposition";
+import { createFlightCloudSea } from "./flightCloudSea";
+import { createFlybyState, stepFlyby, composeFlybyPose } from "./flightFlyby";
 import {
   createFlightAtmosphere,
   type FlightAtmosphere,
 } from "./flightAtmosphere";
-import { createFlightLandscape } from "./flightLandscape";
 
 export type FlightSceneProps = {
   progressRef: MutableRefObject<number>;
@@ -121,8 +118,6 @@ export default function FlightScene({
     let wingmate: Group | null = null;
     let rotor: Object3D | null = null;
     let wingmateRotor: Object3D | null = null;
-    let airfield: Group | null = null;
-    let cloudGroup: Group | null = null;
     let lastWidth = 0;
     let lastHeight = 0;
     let lastDpr = 0;
@@ -133,28 +128,32 @@ export default function FlightScene({
     let renderedProgress: number | null = null;
     let lastProgressAt: number | null = null;
     let atmosphere: FlightAtmosphere | null = null;
-    let landscape: ReturnType<typeof createFlightLandscape> | null = null;
+    let cloudSea: ReturnType<typeof createFlightCloudSea> | null = null;
+    let flybyState = createFlybyState(flightSceneChapter(progressRef.current));
+    let keyboardReading = false;
+    const stage = root.closest<HTMLElement>(".sky-flight-stage");
+    const journey = stage?.parentElement;
+    const chapters = journey?.querySelector<HTMLElement>(
+      ".sky-flight-chapters"
+    );
+    const veil = journey?.querySelector<HTMLElement>(".sky-flight-camera-veil");
     let environmentTarget: WebGLRenderTarget | null = null;
     let softwareRenderer = false;
     let modelDrawn = false;
     let shaderFailed = false;
-    let groundOffset = -0.9;
     const geometries = new Set<BufferGeometry>();
     const materials = new Set<Material>();
     const textures = new Set<Texture>();
     const wingmateMaterials: Material[] = [];
-    const airfieldMaterials: Array<{ material: Material; opacity: number }> =
-      [];
-    const clouds: Array<{
-      sprite: Sprite;
-      material: SpriteMaterial;
-      x: number;
-      y: number;
-      z: number;
-      opacity: number;
-    }> = [];
+    const clearCover = () => {
+      journey?.removeAttribute("data-camera-cover");
+      if (veil) veil.style.opacity = "0";
+      if (chapters) chapters.style.opacity = "";
+      root.dataset.flybyCover = "0";
+    };
 
     const showFallback = (status: "loading" | "fallback") => {
+      clearCover();
       delete root.dataset.sceneReady;
       root.dataset.sceneStatus = status;
       canvas.style.opacity = "0";
@@ -170,6 +169,8 @@ export default function FlightScene({
       lastRotorAt = 0;
       renderedProgress = null;
       lastProgressAt = null;
+      flybyState = createFlybyState(flightSceneChapter(progressRef.current));
+      clearCover();
     };
 
     const stopLoading = () => {
@@ -185,7 +186,7 @@ export default function FlightScene({
       environmentTarget?.dispose();
       environmentTarget = null;
       atmosphere = null;
-      landscape = null;
+      cloudSea = null;
       scene?.traverse(object => {
         const instanced = object as Object3D & {
           isInstancedMesh?: boolean;
@@ -205,11 +206,7 @@ export default function FlightScene({
       wingmate = null;
       rotor = null;
       wingmateRotor = null;
-      airfield = null;
-      cloudGroup = null;
-      clouds.length = 0;
       wingmateMaterials.length = 0;
-      airfieldMaterials.length = 0;
       if (oldRenderer) {
         try {
           oldRenderer.renderLists.dispose();
@@ -245,6 +242,8 @@ export default function FlightScene({
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       window.visualViewport?.removeEventListener("resize", onResize);
@@ -287,15 +286,6 @@ export default function FlightScene({
           renderer.setPixelRatio(dpr);
           renderer.setSize(width, height, false);
           camera.aspect = width / height;
-          // Fit the miniature world into its scenic rail on desktop and mobile.
-          // A wider portrait FOV preserves wing tips without shifting the camera.
-          const halfFov = (38 * Math.PI) / 360;
-          camera.fov = Math.min(
-            72,
-            (Math.atan(Math.tan(halfFov) / Math.min(1, camera.aspect)) * 360) /
-              Math.PI
-          );
-          camera.updateProjectionMatrix();
           lastWidth = width;
           lastHeight = height;
           lastDpr = dpr;
@@ -304,36 +294,47 @@ export default function FlightScene({
         const targetProgress = clampFlightProgress(progressRef.current);
         const elapsed =
           lastProgressAt === null ? 0 : (now - lastProgressAt) / 1000;
-        const progress = smoothFlightProgress(
-          renderedProgress,
-          targetProgress,
-          elapsed
-        );
+        const progress = keyboardReading
+          ? targetProgress
+          : smoothFlightProgress(renderedProgress, targetProgress, elapsed);
         renderedProgress = progress;
         lastProgressAt = now;
         const smoothing = progress !== targetProgress;
-        const pose = flightPose(progress, mobile);
-        const partnership = unit(pose.wingmate);
-        const runwayOpacity = unit(pose.runway);
-        // The world stays scroll-driven; only the propeller runs during reading.
-        const scenicProgress = sceneryProgress(progress);
+        const flyby = stepFlyby(
+          flybyState,
+          flightSceneChapter(targetProgress),
+          elapsed,
+          !keyboardReading && root.dataset.sceneReady === "true"
+        );
+        flybyState = flyby.state;
+        const pose = composeFlybyPose(cloudFlightPose(progress, mobile), flyby);
+        const partnership = unit(pose.wingmate) * (1 - flyby.cover);
         const signature = [
           ...pose.position,
           ...pose.rotation,
           ...pose.camera,
           ...pose.target,
           partnership,
-          runwayOpacity,
-          scenicProgress,
+          flyby.cover,
+          flyby.phase,
         ].join(":");
         const changed = resized || signature !== lastSignature;
         const idleRate = lowPower || softwareRenderer ? 15 : mobile ? 24 : 30;
-        // A single bounded loop exists only while a visible propeller is turning.
-        // Geometry/camera/clouds remain scroll-driven; no time-based camera sway.
-        if (!changed && (!rotor || now - lastRenderAt < 1000 / idleRate)) {
-          if (rotor || smoothing) invalidate();
+        // Cap software draws during flight as well as idle. The pulse still uses
+        // real elapsed time, so a stopped or slow frame cannot hold content shut.
+        if (!resized && now - lastRenderAt < 1000 / idleRate) {
+          if (rotor || smoothing || flyby.active) invalidate();
           return;
         }
+        if (!changed && !rotor) return;
+        const halfFov = (38 * Math.PI) / 360;
+        const fittedFov = Math.min(
+          72,
+          (Math.atan(Math.tan(halfFov) / Math.min(1, camera.aspect)) * 360) /
+            Math.PI
+        );
+        camera.fov = fittedFov * (1 - flyby.cover * (mobile ? 0.12 : 0.32));
+        camera.updateProjectionMatrix();
         if (lastRotorAt > 0) {
           rotorPhase =
             (rotorPhase +
@@ -365,44 +366,8 @@ export default function FlightScene({
         if (rotor) rotor.rotation.x = rotorAngle;
         if (wingmateRotor) wingmateRotor.rotation.x = rotorAngle;
 
-        if (airfield) {
-          airfield.visible = runwayOpacity > 0;
-          // The airfield is level, not attached to the aircraft's bank or climb.
-          const groundPose = flightGroundPose(mobile);
-          airfield.position.set(
-            groundPose.position[0],
-            groundPose.position[1] + groundOffset,
-            groundPose.position[2]
-          );
-          for (const entry of airfieldMaterials) {
-            entry.material.opacity = entry.opacity * runwayOpacity;
-          }
-        }
-        if (landscape) {
-          const groundPose = flightGroundPose(mobile);
-          landscape.group.position.set(
-            groundPose.position[0],
-            groundPose.position[1] +
-              groundOffset -
-              0.035 -
-              (1 - runwayOpacity) * 1.2,
-            groundPose.position[2] - scenicProgress * 1.25
-          );
-          landscape.group.rotation.y = -scenicProgress * 0.035;
-        }
-        atmosphere?.update(camera, progress, pose.target);
-        if (cloudGroup) {
-          cloudGroup.position.set(...pose.target);
-          for (let index = 0; index < clouds.length; index += 1) {
-            const cloud = clouds[index];
-            const parallax = index % 2 === 0 ? 0.12 : -0.08;
-            cloud.sprite.position.set(
-              cloud.x + scenicProgress * parallax,
-              cloud.y - scenicProgress * 0.06,
-              cloud.z
-            );
-          }
-        }
+        atmosphere?.update(camera, progress, [0, 0, 0]);
+        cloudSea?.update(camera, progress, flyby.cover);
 
         modelDrawn = false;
         renderer.render(scene, camera);
@@ -417,6 +382,23 @@ export default function FlightScene({
         }
         lastSignature = signature;
         lastRenderAt = now;
+        root.dataset.sceneProgress = progress.toFixed(3);
+        root.dataset.flybyCover = flyby.cover.toFixed(3);
+        root.dataset.flybyPhase = flyby.phase.toFixed(3);
+        const cover = mobile ? 0 : flyby.cover;
+        const fade = unit((cover - 0.22) / 0.4);
+        const inkOpacity = 1 - fade * fade * (3 - 2 * fade);
+        if (chapters)
+          chapters.style.opacity = inkOpacity === 1 ? "" : String(inkOpacity);
+        if (veil) veil.style.opacity = String(Math.pow(cover, 7));
+        const cameraCover = cover > 0.65;
+        if (
+          journey &&
+          (journey.dataset.cameraCover === "true") !== cameraCover
+        ) {
+          if (cameraCover) journey.dataset.cameraCover = "true";
+          else journey.removeAttribute("data-camera-cover");
+        }
         // This is the only path to ready: an actual successful model draw.
         if (root.dataset.sceneReady !== "true") {
           root.dataset.sceneReady = "true";
@@ -426,7 +408,7 @@ export default function FlightScene({
           fallback.style.visibility = "hidden";
           fallback.style.opacity = "0";
         }
-        if (rotor || smoothing) invalidate();
+        if (rotor || smoothing || flyby.active) invalidate();
       } catch {
         failToStatic();
       }
@@ -505,7 +487,7 @@ export default function FlightScene({
         scene = new THREE.Scene();
         camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
         scene.fog = new THREE.FogExp2(0xaac6d4, 0.016);
-        scene.add(new THREE.HemisphereLight(0xdcecf3, 0x596655, 0.52));
+        scene.add(new THREE.HemisphereLight(0xdcecf3, 0x697d8a, 0.52));
         const sunlight = new THREE.DirectionalLight(0xffefd8, 2.0);
         sunlight.position.set(-7, 12, 7);
         sunlight.castShadow = true;
@@ -588,7 +570,6 @@ export default function FlightScene({
           throw new Error("Aircraft geometry unavailable");
         }
         const scale = 4.2 / longest;
-        groundOffset = -(size.y * scale) / 2 - 0.015;
 
         model.traverse(object => {
           const mesh = object as Mesh;
@@ -709,147 +690,45 @@ export default function FlightScene({
         wingmateRotor = wingmate.getObjectByName("sky-propeller-pivot") ?? null;
         scene.add(wingmate);
 
-        airfield = new THREE.Group();
-        airfield.name = "sky-airfield";
-        const groundGeometry = new THREE.PlaneGeometry(2.4, 24);
-        geometries.add(groundGeometry);
-        const groundMaterial = new THREE.MeshStandardMaterial({
-          color: 0x68777b,
-          roughness: 0.95,
-          transparent: true,
-          opacity: 0.94,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        });
-        materials.add(groundMaterial);
-        airfieldMaterials.push({ material: groundMaterial, opacity: 0.94 });
-        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
-        ground.rotation.x = -Math.PI / 2;
-        ground.receiveShadow = true;
-        airfield.add(ground);
-        const edgeGeometry = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(-1.2, 0.012, -6.5),
-          new THREE.Vector3(-1.2, 0.012, 6.5),
-          new THREE.Vector3(1.2, 0.012, -6.5),
-          new THREE.Vector3(1.2, 0.012, 6.5),
-        ]);
-        geometries.add(edgeGeometry);
-        const edgeMaterial = new THREE.LineBasicMaterial({
-          color: 0x5f9fba,
-          transparent: true,
-          opacity: 0.42,
-          depthWrite: false,
-        });
-        materials.add(edgeMaterial);
-        airfieldMaterials.push({ material: edgeMaterial, opacity: 0.42 });
-        airfield.add(new THREE.LineSegments(edgeGeometry, edgeMaterial));
-        const centerlineGeometry = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(0, 0.014, -6.5),
-          new THREE.Vector3(0, 0.014, 6.5),
-        ]);
-        geometries.add(centerlineGeometry);
-        const centerlineMaterial = new THREE.LineDashedMaterial({
-          color: 0xeaf1ef,
-          transparent: true,
-          opacity: 0.55,
-          dashSize: 0.55,
-          gapSize: 0.5,
-          depthWrite: false,
-        });
-        materials.add(centerlineMaterial);
-        airfieldMaterials.push({ material: centerlineMaterial, opacity: 0.55 });
-        const centerline = new THREE.Line(
-          centerlineGeometry,
-          centerlineMaterial
-        );
-        centerline.computeLineDistances();
-        airfield.add(centerline);
-        scene.add(airfield);
-        const landscapeLowPower = lowPower || softwareRenderer;
-        const loadGroundMap = (name: string) => {
-          const map = new THREE.TextureLoader().load(
-            `${assetDirectory}terrain/ground-${name}.webp`,
-            value => {
-              if (disposed || failed) value.dispose();
-              else {
-                lastSignature = "";
-                invalidate();
-              }
-            },
-            undefined,
-            () => {
-              if (disposed || failed || !landscape) return;
-              for (const material of landscape.materials) {
-                if (!(material instanceof THREE.MeshStandardMaterial)) continue;
-                for (const channel of [
-                  "map",
-                  "normalMap",
-                  "roughnessMap",
-                ] as const) {
-                  if (material[channel] === map) material[channel] = null;
+        // The only environment is clouds. No terrain, roads, forest, buildings,
+        // airfield geometry or scenery network requests are created here.
+        let loadedCloudMaps = 0;
+        root.dataset.cloudStatus = "loading";
+        const cloudMaps = ["cloud-bank", "cloud-shelf", "cloud-wisp"].map(
+          name => {
+            const map = new THREE.TextureLoader().load(
+              `${assetDirectory}clouds/${name}.webp`,
+              value => {
+                if (disposed || failed) value.dispose();
+                else {
+                  loadedCloudMaps += 1;
+                  root.dataset.cloudStatus =
+                    loadedCloudMaps === 3
+                      ? atmosphere
+                        ? "volumetric+photographic"
+                        : "photographic"
+                      : "partial";
+                  lastSignature = "";
+                  invalidate();
                 }
-                material.needsUpdate = true;
+              },
+              undefined,
+              () => {
+                if (!disposed && !failed) root.dataset.cloudStatus = "partial";
               }
-              lastSignature = "";
-              invalidate();
-            }
-          );
-          map.anisotropy = landscapeLowPower ? 1 : 4;
-          textures.add(map);
-          return map;
-        };
-        landscape = createFlightLandscape(landscapeLowPower, {
-          groundMaps: {
-            color: loadGroundMap("color"),
-            normal: loadGroundMap("normal"),
-            roughness: loadGroundMap("roughness"),
-          },
-        });
-        applyFlightHaze(landscape.materials);
-        landscape.geometries.forEach(value => geometries.add(value));
-        landscape.materials.forEach(value => materials.add(value));
-        landscape.textures.forEach(value => textures.add(value));
-        scene.add(landscape.group);
-        const world = landscape;
-        controller = new AbortController();
-        const forestSignal = controller.signal;
-        root.dataset.forestStatus = "loading";
-        void createFlightForest(
-          landscapeLowPower,
-          world.terrainHeight,
-          forestSignal,
-          world.forestContext.canPlant,
-          () => {
-            if (disposed || failed) return;
-            lastSignature = "";
-            invalidate();
+            );
+            map.colorSpace = THREE.SRGBColorSpace;
+            textures.add(map);
+            return map;
           }
-        )
-          .then(forest => {
-            if (disposed || failed || !scene || landscape !== world) {
-              disposeResources(
-                forest.geometries,
-                forest.materials,
-                forest.textures
-              );
-              return;
-            }
-            applyFlightHaze(forest.materials);
-            forest.geometries.forEach(value => geometries.add(value));
-            forest.materials.forEach(value => materials.add(value));
-            forest.textures.forEach(value => textures.add(value));
-            world.group.add(forest.group);
-            root.dataset.forestStatus = "ready";
-            root.dataset.forestMeshes = String(forest.group.children.length);
-            lastSignature = "";
-            invalidate();
-          })
-          .catch(() => {
-            // An unavailable optional woodland never removes the primary aircraft.
-            if (!disposed && !failed) root.dataset.forestStatus = "unavailable";
-          });
-        // Software WebGL retains the real cloud photo instead of raymarching.
-        // Physical aircraft, buildings, terrain and idle propeller still run.
+        );
+        cloudSea = createFlightCloudSea(
+          cloudMaps,
+          lowPower || softwareRenderer,
+          window.innerWidth <= 800
+        );
+        cloudSea.materials.forEach(value => materials.add(value));
+        scene.add(cloudSea.group);
         if (!softwareRenderer) {
           atmosphere = createFlightAtmosphere(
             lowPower,
@@ -868,6 +747,31 @@ export default function FlightScene({
       }
     };
 
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        [
+          "Tab",
+          "Enter",
+          " ",
+          "PageDown",
+          "PageUp",
+          "Home",
+          "End",
+          "ArrowDown",
+          "ArrowUp",
+        ].includes(event.key)
+      ) {
+        keyboardReading = true;
+        if (journey) journey.dataset.keyboardReading = "true";
+        flybyState = createFlybyState(flightSceneChapter(progressRef.current));
+        clearCover();
+        invalidate();
+      }
+    }
+    function onPointerDown() {
+      keyboardReading = false;
+      journey?.removeAttribute("data-keyboard-reading");
+    }
     function onScroll() {
       if (!intersectionObserver) visible = withinViewport();
       if (visible) invalidate();
@@ -904,6 +808,8 @@ export default function FlightScene({
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize, { passive: true });
     window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
     window.visualViewport?.addEventListener("resize", onResize, {
       passive: true,
@@ -933,6 +839,7 @@ export default function FlightScene({
       stopLoading();
       removeListeners();
       releaseScene();
+      journey?.removeAttribute("data-keyboard-reading");
       delete root.dataset.sceneReady;
     };
   }, [progressRef, lowPower]);
@@ -951,14 +858,14 @@ export default function FlightScene({
       >
         <img
           className="sky-flight-poster"
-          src={`${assetDirectory}small-airplane.jpg`}
+          src={`${import.meta.env.BASE_URL}sky-clouds.webp`}
           alt=""
           decoding="async"
           draggable={false}
           style={{
             width: "100%",
             height: "100%",
-            objectFit: "contain",
+            objectFit: "cover",
             pointerEvents: "none",
           }}
           onError={event => {

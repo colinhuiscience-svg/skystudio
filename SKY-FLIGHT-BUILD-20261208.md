@@ -1,5 +1,7 @@
 # SKY Studio: Pilot Your Thinking build
 
+**Current implementation:** the final section, “Latest receipt — cloud-only aircraft reveals,” records the user's19:18direction. Earlier terrain/miniature-scene sections are preserved history and have been superseded.
+
 8 December 2026. Built under the user's approval, for an unpublished canonical checkpoint. The public homepage combines runway entry, custom focus, Paper Desk evidence, optional guide-only Concierge, peer partnership, school research, plan comparison, FAQ and final landing into one continuous cloud-and-aircraft journey.
 
 ## Delivered behavior
@@ -91,3 +93,35 @@ Final native links selected plans chapter6 and reversed to evidence chapter2 wit
 ### Fidelity limits
 
 This remains a bounded browser-rendered miniature with simulator-derived aircraft geometry and photographic ground, not Microsoft Flight Simulator-level photorealism, scanned architecture or a matched proprietary engine. Software quality deliberately has sparse foliage and simplified clouds. Hardware clouds, physical iPhone behavior, sustained frame rate/thermals and every chapter's visual fidelity are not certified. These limits must remain explicit, and the user's visual acceptance is still pending.
+
+## Latest receipt — cloud-only aircraft reveals, 8 December 2026
+
+The19:18user direction explicitly supersedes all miniature terrain/settlement requirements above. Terrain, roads, water, runway, buildings and trees are removed from the live scene; their unused modules, tests, generated assets and EZ-Tree dependency are removed without rewriting Git history. Earlier scenery results are historical, not current visual acceptance.
+
+### Delivered composition
+
+One full-width persistent Three.js C172P scene flies above photographic clouds behind alternating warm-paper HTML cloud textboxes. Nine chapters, original facts/actions, guide-only illustration, pricing/FAQ, contact-only School Education, footer/identity and all other pages remain. Header is transparent with a contrast wash; long content flows rather than clipping. Mobile keeps a compact sticky upper flight and actual chrome-based native offsets; static/reduced/short-screen modes remove travel pinning. One sky-only fallback replaces the old ground/toy poster without gating HTML.
+
+The aircraft model3,062,408bytes/source ZIP13,869,801bytes and original sky photograph retain their exact SHA256 hashes: `ea71197f467368fd09add66a907d1f42208ded0e749effd9d97c06424fca6e55`, `e2cdbe4b6b70b65a31c8b7405fc2f27fa9d043013a08aaadcf9da5b977d70258`, `dd5f272423907053c81b96ae4a85b449d239410401ed39dd8cddc9ca6586eb48`. Three photographic alpha sheets total194,784bytes and are reproducible by `scripts/build-flight-clouds.py`; no new image/video is generated. Hardware retains bounded licensed raymarched clouds; software has real photographic world-space layers at DPR1, not an empty scenic placeholder.
+
+Native/reversible scrolling owns the filtered base pose and C1 cloud arrival at the pricing/FAQ hold. A1.05second finite C1 fly-by approaches the actual aircraft geometry with a1.85unit closest camera distance, smoothly banks/crosses and reveals the latest HTML chapter. A pointer-transparent cloud veil fills gaps at peak; it is visible behind the transient transparent stage. The selected chapter comes from native target progress, avoiding intermediate-chapter replays on long jumps; geometric flight remains filtered. Stopped scrolling finishes the cover. Keyboard cancels it and immediately follows progress; mobile never fades the reading layer. Propeller motion continues while visible; hidden/offscreen work cancels and clears. Model/texture/shadow/environment/renderer resources and async late results are cleaned up without force-losing a retained canvas.
+
+### Checks and confirmed repairs
+
+Final116/116affected tests pass in8files: timeline42, motion15, pure fly-by23, cloud composition5, real Three.js photographic cloud sea5, semantic homepage15, landing5and cinematic integration6. TypeScript, production build, scoped Prettier and Git whitespace pass. The first114/115pass included one whitespace-brittle keyboard source assertion; a semantic whitespace-tolerant regex corrected it. No functioning motion requirement was weakened.
+
+One fresh read-only integration/motion review found a real final-coordinate resume mismatch: resets could select9but the trigger selected8, replaying a reverse wipe without navigation. A single `flightSceneChapter` normalization now maps coordinate9tochapter8in initial setup, cancellation, keyboard reset and native trigger. The reproducing reset/resume regression checks zero active cover and all three reset callsites. Parent also fixed hardware clouds moving with the wipe aim, avoided raw-progress shadow invalidation in settled reading, and allowed the cloud veil to show through the camera-cover stage. No repeated whole-feature audit was run.
+
+### Actual bounded live observations
+
+Software WebGL reports sceneReady=true/sceneStatus=ready, cloudStatus=photographic, renderQuality=simplified, visible canvas and hidden fallback. One canvas, all9chapters and no horizontal overflow were observed. Requested flight assets were only the detailed GLB and three cloud sheets; no terrain/forest/ground requests appeared. `browser_view` captured the actual detailed aircraft over clouds alongside the real hero textbox, not the old loading poster; clean capture path `/home/ubuntu/screenshots/8328-iy9ffl8hokrpnww_2026-12-08_11-40-35_5601.webp`.
+
+A native heading jump reached peak cover0.981, raised the aircraft stage and faded the text. After2.5seconds with scrolling stopped, cover was0.000, veil opacity0, text opacity1, activechapter1, same canvas and context alive. Receipt: `/home/ubuntu/console_outputs/exec_result_2026-12-08_11-42-22_836.txt`. A direct plans jump selectedchapter6and exactly one pulse, cleared cover/text, then keyboard reverse selectedchapter2with zero cover, opacity1, same live canvas and no overflow. Receipt: `/home/ubuntu/console_outputs/exec_result_2026-12-08_11-45-00_319.txt`.
+
+Read without motion retainedchapter2and all9chapters with zero canvases and opacity1. Re-enable restored one ready canvas, chapter2and zero cover, without overflow. Receipt: `/home/ubuntu/console_outputs/exec_result_2026-12-08_11-46-38_500.txt`. These are bounded read-only homepage probes, not a complete accessibility/device certification or frame-rate benchmark.
+
+Read-only health and the valid route manifest returned200. No shared data writes, account/provider/checkout/email actions, migration0019/journal, invitation/history changes, protected page/backend/entitlement changes, GitHub Pages update or publication occurred. Canonical main was freshly fetched with0/0divergence; auto-publish=false, original framework versions and managed port3000remain. Actual accepted Git push supplies the unpublished checkpoint SHA.
+
+### Remaining limits
+
+This is a detailed aircraft/photographic-cloud browser illustration, not Microsoft Flight Simulator equivalence, path tracing or certified meteorological realism. Hardware volumetric correctness/performance, physical-device touch/thermals, sustained FPS, every transition's visual fidelity and final user acceptance remain unverified. Source tests and a ready software frame cannot certify those. The previous Qwen/email/Stripe/restore/capacity/support/legal gates and pending annotation journal remain unchanged; they are not solved by this visual revision.

@@ -1,6 +1,12 @@
-import { Component, lazy, Suspense, useState, type ReactNode } from "react";
+import {
+  Component,
+  lazy,
+  Suspense,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { Link } from "wouter";
-import { ConciergeBell } from "lucide-react";
 import { IS_STATIC_PREVIEW } from "@/lib/staticPreview";
 import SchoolEducationPlan, {
   SCHOOL_CONTACT_EMAIL,
@@ -15,10 +21,14 @@ function FlightFallback() {
   return (
     <div className="sky-flight-static" aria-hidden="true">
       <img
-        src={`${import.meta.env.BASE_URL}flight/small-airplane.jpg`}
+        src={`${import.meta.env.BASE_URL}sky-clouds.webp`}
         alt=""
+        decoding="async"
+        draggable={false}
+        onError={event => {
+          event.currentTarget.style.visibility = "hidden";
+        }}
       />
-      <span>One question. Your direction.</span>
     </div>
   );
 }
@@ -50,7 +60,7 @@ function Chapter({
     <section
       id={chapter.id}
       data-flight-chapter={index}
-      className={`sky-flight-chapter${wide ? " sky-flight-chapter--wide" : ""}`}
+      className={`sky-flight-chapter${wide ? " sky-flight-chapter--wide" : ""}${index >= 1 && index <= 5 && index % 2 === 1 ? " sky-flight-chapter--right" : ""}`}
       aria-labelledby={`flight-title-${chapter.id}`}
     >
       <div className="sky-flight-copy">
@@ -166,10 +176,7 @@ function GuidanceIllustration() {
   return (
     <div className="sky-flight-example sky-flight-guidance">
       <div className="sky-flight-example-heading">
-        <span>
-          <ConciergeBell size={18} aria-hidden="true" /> Concierge / example
-          only
-        </span>
+        <span>Concierge / example only</span>
       </div>
       <p className="sky-flight-guide-question">
         “I have an observation. What should I examine next?”
@@ -212,6 +219,12 @@ export default function FlightJourney({
     <div
       ref={flight.rootRef}
       className="sky-flight-journey"
+      style={
+        {
+          "--flight-sky": `url("${import.meta.env.BASE_URL}sky-clouds.webp")`,
+          "--flight-cloud-bank": `url("${import.meta.env.BASE_URL}flight/clouds/cloud-bank.webp")`,
+        } as CSSProperties
+      }
       data-motion={flight.motion ? "on" : "off"}
       data-low-power={flight.lowPower ? "true" : "false"}
       data-active-chapter={flight.active}
@@ -256,7 +269,7 @@ export default function FlightJourney({
         </button>
       </div>
       <div className="sky-flight-stage" aria-hidden="true">
-        <div className="sky-flight-scene-rail">
+        <div className="sky-flight-scene-frame">
           {flight.motion ? (
             <FlightBoundary>
               <Suspense fallback={<FlightFallback />}>
@@ -275,9 +288,10 @@ export default function FlightJourney({
             {String(flight.active + 1).padStart(2, "0")} /{" "}
             {FLIGHT_CHAPTERS[flight.active].label}
           </span>
-          <span>Illustrative miniature world. Your direction.</span>
+          <span>A cloud-flight illustration. Your direction.</span>
         </div>
       </div>
+      <div className="sky-flight-camera-veil" aria-hidden="true" />
       <div className="sky-flight-chapters">
         <Chapter index={0} title="Pilot your thinking.">
           <p className="sky-flight-lead">
@@ -585,7 +599,7 @@ export default function FlightJourney({
           </div>
           <p className="sky-flight-credit">
             Animated aircraft: C172P FlightGear contributors, GPL v2. Scale,
-            materials and lighting adapted for SKY. Static poster:{" "}
+            materials and lighting adapted for SKY. Earlier aircraft asset:{" "}
             <a
               href="https://poly.pizza/m/7cvx6ex-xfL"
               target="_blank"

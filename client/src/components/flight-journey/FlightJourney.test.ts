@@ -106,7 +106,7 @@ describe("Approved public flight composition, offline", () => {
     for (const asset of [
       "sky-butler-logo.png",
       "chui-watermark.jpg",
-      "flight/small-airplane.jpg",
+      "sky-clouds.webp",
     ])
       expect(html).toContain(asset);
     expect(html).toContain("UI made by Colin Hui");
