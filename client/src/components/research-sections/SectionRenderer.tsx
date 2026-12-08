@@ -1,6 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type * as Three from "three";
 import { ObjectActionTimeline, composeObjectPose } from "./objectActions";
+import { retainedFrameShift, type RetainedFrame } from "./retainedFrame";
+import { SoftwareScrollGate } from "./softwareScrollGate";
 import {
   RESEARCH_SUBJECTS,
   damp,
@@ -65,6 +67,8 @@ export default function SectionRenderer({
     let width = 0,
       height = 0,
       software = false;
+    let anchor: RetainedFrame<HTMLElement> | null = null;
+    const snapshotHosts = new Set<HTMLElement>();
     let THREE: typeof import("three") | null = null;
     let GLTFLoader:
       | typeof import("three/examples/jsm/loaders/GLTFLoader.js").GLTFLoader
@@ -105,7 +109,23 @@ export default function SectionRenderer({
       frame = null;
       lastTime = 0;
     };
+    const clearCanvasShift = () => canvas.style.removeProperty("transform");
+    const scrollGate = new SoftwareScrollGate(cancel, () => {
+      clearCanvasShift();
+      invalidate();
+    });
+    const releaseScrollGate = () => {
+      if (scrollGate.holding) lastDraw = 0;
+      scrollGate.cancel();
+      clearCanvasShift();
+    };
+    const clearSnapshot = () => {
+      anchor = null;
+      snapshotHosts.clear();
+    };
     const cleanupScene = () => {
+      releaseScrollGate();
+      clearSnapshot();
       cancelActions();
       for (const controller of pending.values()) controller.abort();
       pending.clear();
@@ -142,7 +162,14 @@ export default function SectionRenderer({
       });
     };
     function invalidate() {
-      if (disposed || failed || !inView || document.hidden || frame !== null)
+      if (
+        disposed ||
+        failed ||
+        !inView ||
+        document.hidden ||
+        frame !== null ||
+        scrollGate.holding
+      )
         return;
       frame = requestAnimationFrame(now => {
         try {
@@ -152,7 +179,10 @@ export default function SectionRenderer({
         }
       });
     }
-    invalidateRef.current = invalidate;
+    invalidateRef.current = () => {
+      releaseScrollGate();
+      invalidate();
+    };
     const visible = (host: HTMLElement, margin = 0) => {
       const rect = host.getBoundingClientRect();
       return (
@@ -161,6 +191,14 @@ export default function SectionRenderer({
         rect.bottom > -margin &&
         rect.top < innerHeight + margin
       );
+    };
+    const prunePending = () => {
+      for (const [subject, controller] of pending) {
+        const host = hosts.find(
+          entry => entry.dataset.researchObject === subject
+        );
+        if (host && !visible(host, innerHeight)) controller.abort();
+      }
     };
     const evict = () => {
       while (cache.size > 3) {
@@ -449,12 +487,9 @@ export default function SectionRenderer({
       renderer.setViewport(0, 0, width, height);
       renderer.clear();
       renderer.setScissorTest(true);
-      for (const [subject, controller] of pending) {
-        const host = hosts.find(
-          entry => entry.dataset.researchObject === subject
-        );
-        if (host && !visible(host, height)) controller.abort();
-      }
+      prunePending();
+      anchor = null;
+      snapshotHosts.clear();
       for (const host of active) {
         const subject = host.dataset.researchObject as ResearchSubject;
         const object = cache.get(subject);
@@ -510,8 +545,18 @@ export default function SectionRenderer({
         if (right <= left || top <= bottom) continue;
         renderer.setScissor(left, bottom, right - left, top - bottom);
         renderer.clearDepth();
+        object.drawn = false;
         renderer.render(scene, camera);
-        if (object.drawn) host.dataset.renderStatus = "ready";
+        if (object.drawn) {
+          host.dataset.renderStatus = "ready";
+          snapshotHosts.add(host);
+          if (active.length === 1)
+            anchor = {
+              host,
+              rect,
+              viewport: { width, height, pixelRatio: devicePixelRatio || 1 },
+            };
+        }
         host.dataset.objectProgress = object.progress.toFixed(4);
         host.dataset.objectYaw = pose.rotation[1].toFixed(4);
         host.dataset.pointerX = object.x.toFixed(4);
@@ -536,10 +581,64 @@ export default function SectionRenderer({
       inView = rect.bottom > 0 && rect.top < innerHeight;
       if (inView) invalidate();
       else {
+        releaseScrollGate();
+        clearSnapshot();
         cancelActions();
         cancel();
         canvas.style.visibility = "hidden";
       }
+    };
+    const holdSoftwareScroll = () => {
+      if (!software || !inView || document.hidden) {
+        if (scrollGate.holding) {
+          releaseScrollGate();
+          invalidate();
+        }
+        return;
+      }
+      const active = hosts.filter(host => visible(host));
+      // Lifetime cache readiness does not mean the current frame contains a host.
+      for (const host of active) {
+        if (!snapshotHosts.has(host) && host.dataset.renderStatus === "ready")
+          host.dataset.renderStatus = "loading";
+      }
+      if (
+        pausedRef.current ||
+        reduced.matches ||
+        keyboardReading ||
+        hosts.some(host => host.dataset.actionStatus === "playing")
+      ) {
+        if (scrollGate.holding) {
+          releaseScrollGate();
+          invalidate();
+        }
+        return;
+      }
+      const shift = retainedFrameShift(
+        anchor,
+        active.map(host => ({ host, rect: host.getBoundingClientRect() })),
+        {
+          width: innerWidth,
+          height: innerHeight,
+          pixelRatio: devicePixelRatio || 1,
+        }
+      );
+      if (!shift) {
+        if (scrollGate.holding) releaseScrollGate();
+        invalidate();
+        return;
+      }
+      scrollGate.hold();
+      canvas.style.transform = `translate3d(${shift.x}px, ${shift.y}px, 0)`;
+    };
+    const onNativeScroll = () => {
+      onScroll();
+      prunePending();
+      holdSoftwareScroll();
+    };
+    const onResize = () => {
+      releaseScrollGate();
+      onScroll();
     };
     const onPointer = (event: PointerEvent) => {
       if (
@@ -598,9 +697,11 @@ export default function SectionRenderer({
         !host ||
         !visible(host) ||
         host.dataset.renderStatus !== "ready" ||
+        !snapshotHosts.has(host) ||
         !cache.get(subject)?.drawn
       )
         return;
+      releaseScrollGate();
       if (!actions.begin(subject, performance.now())) return;
       keyboardReading = false;
       setActionState(host, "playing");
@@ -628,6 +729,7 @@ export default function SectionRenderer({
         ].includes(event.key)
       ) {
         keyboardReading = true;
+        releaseScrollGate();
         cancelActions();
         pointer.clear();
         invalidate();
@@ -635,10 +737,13 @@ export default function SectionRenderer({
     };
     const onWheel = () => {
       keyboardReading = false;
+      holdSoftwareScroll();
       invalidate();
     };
     const onVisibility = () => {
       if (document.hidden) {
+        releaseScrollGate();
+        clearSnapshot();
         cancelActions();
         cancel();
         pending.forEach(controller => controller.abort());
@@ -648,8 +753,8 @@ export default function SectionRenderer({
       event.preventDefault();
       fail();
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll, { passive: true });
+    window.addEventListener("scroll", onNativeScroll, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
     window.addEventListener("pointermove", onPointer, { passive: true });
     root.addEventListener("pointerleave", onLeave, { passive: true });
     root.addEventListener("research-object-activate", onActivate);
@@ -658,9 +763,9 @@ export default function SectionRenderer({
     window.addEventListener("touchstart", onWheel, { passive: true });
     document.addEventListener("visibilitychange", onVisibility);
     canvas.addEventListener("webglcontextlost", onContextLost);
-    reduced.addEventListener("change", onScroll);
+    reduced.addEventListener("change", onResize);
     if (typeof ResizeObserver === "function") {
-      resizeObserver = new ResizeObserver(onScroll);
+      resizeObserver = new ResizeObserver(onResize);
       resizeObserver.observe(root);
       hosts.forEach(host => resizeObserver!.observe(host));
     }
@@ -669,6 +774,8 @@ export default function SectionRenderer({
         inView = entries.some(entry => entry.isIntersecting);
         if (inView) invalidate();
         else {
+          releaseScrollGate();
+          clearSnapshot();
           cancelActions();
           cancel();
           canvas.style.visibility = "hidden";
@@ -680,11 +787,12 @@ export default function SectionRenderer({
     return () => {
       disposed = true;
       cancel();
+      releaseScrollGate();
       observer?.disconnect();
       resizeObserver?.disconnect();
       invalidateRef.current = () => {};
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("scroll", onNativeScroll);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointer);
       root.removeEventListener("pointerleave", onLeave);
       root.removeEventListener("research-object-activate", onActivate);
@@ -693,16 +801,17 @@ export default function SectionRenderer({
       window.removeEventListener("touchstart", onWheel);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("webglcontextlost", onContextLost);
-      reduced.removeEventListener("change", onScroll);
+      reduced.removeEventListener("change", onResize);
       cleanupScene();
     };
   }, [rootRef]);
   return (
-    <canvas
-      ref={canvasRef}
-      className="sky-research-canvas"
-      aria-hidden="true"
-      data-research-canvas
-    />
+    <div className="sky-research-canvas-frame" aria-hidden="true">
+      <canvas
+        ref={canvasRef}
+        className="sky-research-canvas"
+        data-research-canvas
+      />
+    </div>
   );
 }

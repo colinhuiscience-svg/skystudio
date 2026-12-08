@@ -76,6 +76,31 @@ describe("Actual renderer load deadlines", () => {
     expect(load.terminal()).toBe(false);
     expect(load.host.dataset.renderStatus).toBe("loading");
   });
+  it("prunes an obsolete pending load during native scrolling, even without a draw", () => {
+    const load = attempt();
+    const declaration = source.match(
+      /const prunePending = \(\) => \{[\s\S]*?\n    \};/
+    )?.[0];
+    const nativeScroll = source.match(
+      /const onNativeScroll = \(\) => \{[\s\S]*?\n    \};/
+    )?.[0];
+    expect(nativeScroll).toContain("prunePending();");
+    if (!declaration) throw Error("Missing actual offscreen-load pruning");
+    const hosts = [{ dataset: { researchObject: "rocket" } }];
+    const prune = new Function(
+      "pending",
+      "hosts",
+      "visible",
+      "innerHeight",
+      `${declaration}; return prunePending;`
+    )(load.pending, hosts, () => false, 800);
+    prune();
+    expect(load.controller.signal.aborted).toBe(true);
+    vi.advanceTimersByTime(18_000);
+    expect(load.pending.size).toBe(0);
+    expect(load.assetFailures.size).toBe(0);
+    expect(load.host.dataset.renderStatus).toBe("loading");
+  });
   it("never removes or fails a newer attempt sharing the same subject", () => {
     const load = attempt();
     const replacement = new AbortController();
