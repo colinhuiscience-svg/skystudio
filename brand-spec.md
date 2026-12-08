@@ -1,4 +1,10 @@
-# SKY Studio public flight journey
+# SKY Studio research object studies
+
+Current direction,8December2026at20:22: restore original homepage copy and replace the flight journey with eight independent alternating 3D subjects. Plane left, Saturn V right, Hubble left, Perseverance right, opening journal left, laboratory microscope right, precision coin assembly left and reception bell right. Preserve original Publish/Think/Collaborate/public-private-room language; Education, exact shared pricing, FAQ and existing product/legal/availability notices remain. Other routes, Studio/backend and identity are unchanged.
+
+One transparent clipped-viewport WebGL renderer draws the actual alternating DOM rectangles. Camera distance and normalized object scale stay constant; scroll changes viewpoint/position and assembly mechanisms, with bounded damped fine-pointer tilt. Native reading never fades or waits for a render. Light/dark cloud photography and deep-ink Newsreader/Plex copy remain; mobile stacks naturally, reduced/pause modes use static 3D poses. PBR materials, a shared local studio reflection environment, warm key/cool fill/rim lights and cast geometry shadows support manufactured detail. Official NASA assets retain attribution/restrictions, imply no endorsement and are not relabelled CC0; original C172P GPL source/license remain linked. Mechanical objects use reproducible geometry and deterministic textures, not generated videos. Fidelity/device/FPS remain subject to actual evidence, not test-count claims.
+
+## Superseded cloud-only flight direction
 
 Approved direction revised 8 December 2026 at19:18. Mode: homepage-only cloud-flight overhaul, with strict brand and product preservation. The user removes ground scenery and requests bold aircraft camera-covering fly-bys revealing cloud textboxes. This supersedes the earlier miniature landscape/right-only rail; the existing dashboard and focused public routes remain unchanged.
 

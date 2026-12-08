@@ -19,7 +19,7 @@ import { trpc } from "@/lib/trpc";
 import { IS_STATIC_PREVIEW } from "@/lib/staticPreview";
 import SchoolEducationPlan from "@/components/SchoolEducationPlan";
 import EducationPage from "./EducationPage";
-import FlightJourney from "@/components/flight-journey/FlightJourney";
+import ResearchHome from "@/components/research-sections/ResearchHome";
 import { PUBLIC_PLANS } from "@/components/flight-journey/publicPricing";
 
 type Page =
@@ -377,7 +377,7 @@ function PageIntro({
 }
 
 function HomePage() {
-  return <FlightJourney faqItems={faqs} />;
+  return <ResearchHome features={featureGroups} faqItems={faqs} />;
 }
 
 function FeaturesPage() {
@@ -1009,7 +1009,7 @@ export default function BusinessSite({ page }: { page: Page }) {
   return (
     <main
       className={
-        page === "home" ? "site-shell site-shell--flight" : "site-shell"
+        page === "home" ? "site-shell site-shell--research" : "site-shell"
       }
     >
       <PublicHeader page={page} />
