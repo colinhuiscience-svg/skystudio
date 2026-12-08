@@ -108,6 +108,15 @@ export function useFlightJourney() {
         section ? section.getBoundingClientRect().top + window.scrollY : 0
       );
       const toolbar = root.querySelector<HTMLElement>(".sky-flight-toolbar");
+      const header = root
+        .closest(".site-shell")
+        ?.querySelector<HTMLElement>(".site-header");
+      const toolbarIsTopChrome =
+        toolbar && getComputedStyle(toolbar).position === "sticky";
+      const headerBottom = header?.getBoundingClientRect().bottom ?? 0;
+      const chromeBottom = toolbarIsTopChrome
+        ? Math.max(headerBottom, toolbar.getBoundingClientRect().bottom)
+        : headerBottom;
       const stage = root.querySelector<HTMLElement>(".sky-flight-stage");
       const stickySceneBottom =
         window.innerWidth <= 800 &&
@@ -117,9 +126,15 @@ export function useFlightJourney() {
           : undefined;
       const readingOffset = flightReadingOffset(
         window.innerHeight,
-        toolbar?.getBoundingClientRect().bottom ?? 0,
+        chromeBottom,
         stickySceneBottom
       );
+      const rootBounds = root.getBoundingClientRect();
+      root.dataset.inView =
+        rootBounds.bottom > Math.max(80, headerBottom) &&
+        rootBounds.top < window.innerHeight
+          ? "true"
+          : "false";
       const coordinate = chapterCoordinate(
         starts,
         window.scrollY + readingOffset,
@@ -131,6 +146,11 @@ export function useFlightJourney() {
       const next = Math.min(8, Math.floor(coordinate));
       if (next !== lastActive) {
         lastActive = next;
+        sections.forEach((section, index) => {
+          if (section)
+            section.dataset.chapterState =
+              index === next ? "active" : index < next ? "past" : "upcoming";
+        });
         setActive(next);
       }
     };

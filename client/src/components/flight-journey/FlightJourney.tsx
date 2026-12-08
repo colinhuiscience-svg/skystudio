@@ -214,6 +214,8 @@ export default function FlightJourney({
       className="sky-flight-journey"
       data-motion={flight.motion ? "on" : "off"}
       data-low-power={flight.lowPower ? "true" : "false"}
+      data-active-chapter={flight.active}
+      data-in-view="true"
     >
       <div className="sky-flight-toolbar">
         <a href="#runway" className="sky-flight-journey-name">
@@ -225,6 +227,7 @@ export default function FlightJourney({
               href={`#${chapter.id}`}
               key={chapter.id}
               aria-current={flight.active === index ? "step" : undefined}
+              aria-label={`${String(index + 1).padStart(2, "0")} ${chapter.label}`}
             >
               <span aria-hidden="true">
                 {String(index + 1).padStart(2, "0")}
@@ -272,7 +275,7 @@ export default function FlightJourney({
             {String(flight.active + 1).padStart(2, "0")} /{" "}
             {FLIGHT_CHAPTERS[flight.active].label}
           </span>
-          <span>Student-led. AI-assisted by choice.</span>
+          <span>Illustrative miniature world. Your direction.</span>
         </div>
       </div>
       <div className="sky-flight-chapters">
@@ -581,7 +584,8 @@ export default function FlightJourney({
             <Link href="/events">Digital conference hall</Link>
           </div>
           <p className="sky-flight-credit">
-            Aircraft:{" "}
+            Animated aircraft: C172P FlightGear contributors, GPL v2. Scale,
+            materials and lighting adapted for SKY. Static poster:{" "}
             <a
               href="https://poly.pizza/m/7cvx6ex-xfL"
               target="_blank"
@@ -597,9 +601,9 @@ export default function FlightJourney({
             >
               CC BY 3.0
             </a>
-            . Scale, materials and lighting adapted for SKY.{" "}
+            .{" "}
             <a href={`${import.meta.env.BASE_URL}flight/CREDITS.md`}>
-              Asset credits
+              Asset credits, GPL license and aircraft source
             </a>
             .
           </p>

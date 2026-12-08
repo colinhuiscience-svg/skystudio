@@ -12,8 +12,14 @@ import type {
   SpriteMaterial,
   Texture,
   WebGLRenderer,
+  WebGLRenderTarget,
 } from "three";
 import { flightPose } from "./flightTimeline";
+import {
+  createFlightAtmosphere,
+  type FlightAtmosphere,
+} from "./flightAtmosphere";
+import { createFlightLandscape } from "./flightLandscape";
 
 export type FlightSceneProps = {
   progressRef: MutableRefObject<number>;
@@ -117,6 +123,13 @@ export default function FlightScene({
     let lastHeight = 0;
     let lastDpr = 0;
     let lastSignature = "";
+    let lastRenderAt = 0;
+    let lastRotorAt = 0;
+    let rotorPhase = 0;
+    let atmosphere: FlightAtmosphere | null = null;
+    let landscape: ReturnType<typeof createFlightLandscape> | null = null;
+    let environmentTarget: WebGLRenderTarget | null = null;
+    let softwareRenderer = false;
     let modelDrawn = false;
     let shaderFailed = false;
     let groundOffset = -0.9;
@@ -148,6 +161,7 @@ export default function FlightScene({
     const cancelFrame = () => {
       if (frame !== null) window.cancelAnimationFrame(frame);
       frame = null;
+      lastRotorAt = 0;
     };
 
     const stopLoading = () => {
@@ -160,6 +174,14 @@ export default function FlightScene({
     const releaseScene = () => {
       // The clone shares geometry but owns its fading materials. Sets dedupe both.
       if (scene) collectResources([scene], geometries, materials, textures);
+      environmentTarget?.dispose();
+      environmentTarget = null;
+      atmosphere = null;
+      landscape = null;
+      scene?.traverse(object => {
+        const light = object as Object3D & { shadow?: { dispose: () => void } };
+        light.shadow?.dispose();
+      });
       disposeResources(geometries, materials, textures);
       const oldRenderer = renderer;
       renderer = null;
@@ -179,9 +201,9 @@ export default function FlightScene({
         try {
           oldRenderer.renderLists.dispose();
           oldRenderer.dispose();
-          if (!oldRenderer.getContext().isContextLost()) {
-            oldRenderer.forceContextLoss();
-          }
+          // React/Preview can rerun this effect while retaining the same canvas.
+          // Losing its context here prevents the next renderer from initializing.
+          // Model, texture, shadow, PMREM and renderer caches are disposed above.
         } catch {
           // WebGL/context disposal is best-effort; the fallback is independent.
         }
@@ -225,7 +247,7 @@ export default function FlightScene({
       releaseScene();
     };
 
-    const render = () => {
+    const render = (now = performance.now()) => {
       frame = null;
       if (disposed || failed || !visible || document.hidden) return;
       if (!renderer || !scene || !camera || !aircraft || !wingmate) {
@@ -244,7 +266,7 @@ export default function FlightScene({
         const mobile = window.innerWidth <= 800;
         const dpr = Math.min(
           window.devicePixelRatio || 1,
-          lowPower ? 1 : mobile ? 1.25 : 1.75
+          lowPower || softwareRenderer ? 1 : mobile ? 1.25 : 1.5
         );
         const resized =
           width !== lastWidth || height !== lastHeight || dpr !== lastDpr;
@@ -252,7 +274,7 @@ export default function FlightScene({
           renderer.setPixelRatio(dpr);
           renderer.setSize(width, height, false);
           camera.aspect = width / height;
-          // Fit the aircraft in its own rail, not in the full desktop viewport.
+          // Fit the miniature world into its scenic rail on desktop and mobile.
           // A wider portrait FOV preserves wing tips without shifting the camera.
           const halfFov = (38 * Math.PI) / 360;
           camera.fov = Math.min(
@@ -273,7 +295,7 @@ export default function FlightScene({
         const pose = flightPose(progress, mobile);
         const partnership = unit(pose.wingmate);
         const runwayOpacity = unit(pose.runway);
-        // No time-based spin or cloud sway; pricing/FAQ keep these layers still.
+        // The world stays scroll-driven; only the propeller runs during reading.
         const scenicProgress = Math.min(progress, 6);
         const signature = [
           ...pose.position,
@@ -284,7 +306,22 @@ export default function FlightScene({
           runwayOpacity,
           scenicProgress,
         ].join(":");
-        if (!resized && signature === lastSignature) return;
+        const changed = resized || signature !== lastSignature;
+        const idleRate = lowPower || softwareRenderer ? 15 : mobile ? 24 : 30;
+        // A single bounded loop exists only while a visible propeller is turning.
+        // Geometry/camera/clouds remain scroll-driven; no time-based camera sway.
+        if (!changed && (!rotor || now - lastRenderAt < 1000 / idleRate)) {
+          if (rotor) invalidate();
+          return;
+        }
+        if (lastRotorAt > 0) {
+          rotorPhase =
+            (rotorPhase +
+              Math.min(0.1, (now - lastRotorAt) / 1000) * Math.PI * 16) %
+            (Math.PI * 2);
+        }
+        lastRotorAt = now;
+        renderer.shadowMap.needsUpdate = changed;
 
         aircraft.position.set(...pose.position);
         aircraft.rotation.set(...pose.rotation);
@@ -304,9 +341,9 @@ export default function FlightScene({
             material.depthWrite = partnership > 0.98;
           }
         }
-        const rotorAngle = scenicProgress * Math.PI * 24;
-        if (rotor) rotor.rotation.z = rotorAngle;
-        if (wingmateRotor) wingmateRotor.rotation.z = rotorAngle;
+        const rotorAngle = rotorPhase;
+        if (rotor) rotor.rotation.x = rotorAngle;
+        if (wingmateRotor) wingmateRotor.rotation.x = rotorAngle;
 
         if (airfield) {
           airfield.visible = runwayOpacity > 0;
@@ -321,6 +358,19 @@ export default function FlightScene({
             entry.material.opacity = entry.opacity * runwayOpacity;
           }
         }
+        if (landscape) {
+          const groundPose = flightPose(progress < 4 ? 0 : 9, mobile);
+          landscape.group.position.set(
+            groundPose.position[0],
+            groundPose.position[1] +
+              groundOffset -
+              0.035 -
+              (1 - runwayOpacity) * 1.2,
+            groundPose.position[2] - scenicProgress * 0.5
+          );
+          landscape.group.rotation.y = -scenicProgress * 0.035;
+        }
+        atmosphere?.update(camera, progress, pose.target);
         if (cloudGroup) {
           cloudGroup.position.set(...pose.target);
           for (let index = 0; index < clouds.length; index += 1) {
@@ -346,6 +396,7 @@ export default function FlightScene({
           return;
         }
         lastSignature = signature;
+        lastRenderAt = now;
         // This is the only path to ready: an actual successful model draw.
         if (root.dataset.sceneReady !== "true") {
           root.dataset.sceneReady = "true";
@@ -355,6 +406,7 @@ export default function FlightScene({
           fallback.style.visibility = "hidden";
           fallback.style.opacity = "0";
         }
+        if (rotor) invalidate();
       } catch {
         failToStatic();
       }
@@ -378,9 +430,10 @@ export default function FlightScene({
       }
       initializing = true;
       try {
-        const [THREE, { GLTFLoader }] = await Promise.all([
+        const [THREE, { GLTFLoader }, { Sky }] = await Promise.all([
           import("three"),
           import("three/examples/jsm/loaders/GLTFLoader.js"),
+          import("three/examples/jsm/objects/Sky.js"),
         ]);
         if (disposed || failed || !visible || document.hidden) return;
         const context = canvas.getContext("webgl2", {
@@ -408,27 +461,75 @@ export default function FlightScene({
         renderer.debug.onShaderError = () => {
           shaderFailed = true;
         };
+        const debugRenderer = context.getExtension("WEBGL_debug_renderer_info");
+        softwareRenderer = Boolean(
+          debugRenderer &&
+            /SwiftShader|llvmpipe|software/i.test(
+              String(
+                context.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL)
+              )
+            )
+        );
+        root.dataset.renderQuality = softwareRenderer
+          ? "simplified"
+          : lowPower
+            ? "low-power"
+            : "standard";
         renderer.setClearColor(0x000000, 0);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.15;
-        renderer.shadowMap.enabled = false;
+        renderer.toneMappingExposure = 1.0;
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.autoUpdate = false;
         scene = new THREE.Scene();
         camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
-        scene.add(new THREE.HemisphereLight(0xeaf1ef, 0x75898e, 2.5));
-        const sunlight = new THREE.DirectionalLight(0xfff3df, 3.2);
-        sunlight.position.set(-4, 8, -5);
+        scene.add(new THREE.HemisphereLight(0xdcecf3, 0x61705e, 0.85));
+        const sunlight = new THREE.DirectionalLight(0xffefd8, 2.7);
+        sunlight.position.set(-7, 12, 7);
+        sunlight.castShadow = true;
+        sunlight.shadow.mapSize.set(
+          lowPower || window.innerWidth <= 800 ? 512 : 1024,
+          lowPower || window.innerWidth <= 800 ? 512 : 1024
+        );
+        sunlight.shadow.camera.left = sunlight.shadow.camera.bottom = -16;
+        sunlight.shadow.camera.right = sunlight.shadow.camera.top = 16;
+        sunlight.shadow.camera.near = 0.1;
+        sunlight.shadow.camera.far = 45;
+        sunlight.shadow.normalBias = 0.035;
+        sunlight.shadow.bias = -0.00015;
         scene.add(sunlight);
-        const fill = new THREE.DirectionalLight(0xb9d9e6, 1.1);
+        const fill = new THREE.DirectionalLight(0xb9d9e6, 0.4);
         fill.position.set(5, 2, 4);
         scene.add(fill);
+        // Generate a daylight reflection environment locally once; no hosted HDR.
+        const sky = new Sky();
+        sky.scale.setScalar(40);
+        sky.material.uniforms.turbidity.value = 3.5;
+        sky.material.uniforms.rayleigh.value = 1.5;
+        sky.material.uniforms.mieCoefficient.value = 0.005;
+        sky.material.uniforms.mieDirectionalG.value = 0.7;
+        sky.material.uniforms.sunPosition.value.copy(sunlight.position);
+        const environmentScene = new THREE.Scene();
+        environmentScene.add(sky);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        try {
+          environmentTarget = pmrem.fromScene(environmentScene, 0.05, 0.1, 100);
+          scene.environment = environmentTarget.texture;
+          scene.environmentIntensity = 0.6;
+        } finally {
+          pmrem.dispose();
+          sky.geometry.dispose();
+          sky.material.dispose();
+          environmentScene.clear();
+        }
 
         controller = new AbortController();
         loadTimeout = setTimeout(() => {
           controller?.abort();
           failToStatic();
         }, 12_000);
-        const response = await fetch(`${assetDirectory}small-airplane.glb`, {
+        const response = await fetch(`${assetDirectory}c172p-sky.glb`, {
           signal: controller.signal,
           credentials: "same-origin",
         });
@@ -446,6 +547,18 @@ export default function FlightScene({
         }
         collectResources(loaded.scenes, geometries, materials, textures);
         const model = loaded.scene;
+        const groundEquipment: Object3D[] = [];
+        model.traverse(object => {
+          if (
+            /Propeller[._]?Fast|PropellerCowlPlugs|TieDown|Tiedown|HotSpot|Chock|sun_and_view_blocker|panel_blocker/i.test(
+              object.name
+            )
+          )
+            groundEquipment.push(object);
+        });
+        groundEquipment.forEach(object => object.removeFromParent());
+        // AC3D is Y-up with the nose along -X; align it to the previous +Z path.
+        model.rotation.y = Math.PI / 2;
         model.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3());
@@ -459,37 +572,63 @@ export default function FlightScene({
         model.traverse(object => {
           const mesh = object as Mesh;
           if (!mesh.isMesh) return;
-          mesh.castShadow = false;
-          mesh.receiveShadow = false;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          if (!mesh.geometry.attributes.normal)
+            mesh.geometry.computeVertexNormals();
           mesh.onAfterRender = () => {
             modelDrawn = true;
           };
           const entries = Array.isArray(mesh.material)
             ? mesh.material
             : [mesh.material];
-          for (const material of entries) {
-            if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+          const adapted = entries.map(material => {
+            if (!(material instanceof THREE.MeshStandardMaterial))
+              return material;
             const name = material.name.toLowerCase();
-            if (name.includes("red")) {
-              material.color.set("#5f9fba");
-              material.roughness = 0.48;
-              material.metalness = 0.08;
-            } else if (name.includes("white")) {
-              material.color.set("#eaf1ef");
-              material.roughness = 0.58;
-              material.metalness = 0.04;
+            const physical = new THREE.MeshPhysicalMaterial({
+              name: material.name,
+              map: material.map,
+              normalMap: material.normalMap,
+              normalScale: material.normalScale,
+              transparent: material.transparent,
+              opacity: material.opacity,
+              side: material.side,
+              metalness: 0.12,
+              roughness: 0.34,
+              clearcoat: 0.5,
+              clearcoatRoughness: 0.2,
+            });
+            physical.color.copy(material.color);
+            if (name.includes("glass")) {
+              physical.color.set("#b8d5e3");
+              physical.transparent = true;
+              physical.opacity = 0.3;
+              physical.depthWrite = false;
+              physical.roughness = 0.13;
+              physical.clearcoat = 1;
+            } else if (
+              name.includes("black") ||
+              name.includes("wheel") ||
+              name.includes("prop_mat")
+            ) {
+              physical.color.set("#34444c");
+              physical.roughness = 0.72;
+              physical.clearcoat = 0;
+            } else if (material.map) {
+              physical.color.set("#eef1ed");
             } else {
-              material.color.set(name.includes("gray") ? "#344c59" : "#1e303b");
-              material.roughness = name.includes("gray") ? 0.46 : 0.7;
-              material.metalness = name.includes("gray") ? 0.18 : 0.04;
+              physical.color.set("#9aacb4");
+              physical.metalness = 0.32;
             }
-          }
+            materials.add(physical);
+            return physical;
+          });
+          mesh.material = Array.isArray(mesh.material) ? adapted : adapted[0];
         });
 
-        const propeller = model.getObjectByName("Propeller_Cone");
+        const propeller = model.getObjectByName("Propeller");
         if (propeller?.parent) {
-          // The asset bakes both nodes in mesh coordinates; rotate about the hub,
-          // not the origin of the entire aircraft. No geometry copy is needed.
           const parent = propeller.parent;
           const pivotPosition = new THREE.Box3()
             .setFromObject(propeller)
@@ -498,11 +637,19 @@ export default function FlightScene({
           const pivot = new THREE.Group();
           pivot.name = "sky-propeller-pivot";
           pivot.position.copy(pivotPosition);
-          propeller.position.sub(pivotPosition);
-          parent.remove(propeller);
-          pivot.add(propeller);
+          const spinner = model.getObjectByName("Spinner");
+          for (const part of [propeller, spinner]) {
+            if (!part || part.parent !== parent) continue;
+            part.position.sub(pivotPosition);
+            parent.remove(part);
+            pivot.add(part);
+          }
           parent.add(pivot);
           rotor = pivot;
+          pivot.traverse(object => {
+            const blade = object as Mesh;
+            if (blade.isMesh) blade.castShadow = false;
+          });
         }
         const center = box.getCenter(new THREE.Vector3());
         model.position.sub(center);
@@ -543,19 +690,21 @@ export default function FlightScene({
 
         airfield = new THREE.Group();
         airfield.name = "sky-airfield";
-        const groundGeometry = new THREE.PlaneGeometry(2.4, 13);
+        const groundGeometry = new THREE.PlaneGeometry(2.4, 24);
         geometries.add(groundGeometry);
-        const groundMaterial = new THREE.MeshBasicMaterial({
-          color: 0x8aa5a4,
+        const groundMaterial = new THREE.MeshStandardMaterial({
+          color: 0x68777b,
+          roughness: 0.95,
           transparent: true,
-          opacity: 0.12,
+          opacity: 0.94,
           depthWrite: false,
           side: THREE.DoubleSide,
         });
         materials.add(groundMaterial);
-        airfieldMaterials.push({ material: groundMaterial, opacity: 0.12 });
+        airfieldMaterials.push({ material: groundMaterial, opacity: 0.94 });
         const ground = new THREE.Mesh(groundGeometry, groundMaterial);
         ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
         airfield.add(ground);
         const edgeGeometry = new THREE.BufferGeometry().setFromPoints([
           new THREE.Vector3(-1.2, 0.012, -6.5),
@@ -594,88 +743,23 @@ export default function FlightScene({
         );
         centerline.computeLineDistances();
         airfield.add(centerline);
-        const shadowGeometry = new THREE.CircleGeometry(1, 32);
-        geometries.add(shadowGeometry);
-        const shadowMaterial = new THREE.MeshBasicMaterial({
-          color: 0x243d4a,
-          transparent: true,
-          opacity: 0.07,
-          depthWrite: false,
-        });
-        materials.add(shadowMaterial);
-        airfieldMaterials.push({ material: shadowMaterial, opacity: 0.07 });
-        const shadow = new THREE.Mesh(shadowGeometry, shadowMaterial);
-        shadow.rotation.x = -Math.PI / 2;
-        shadow.scale.set(1.65, 0.72, 1);
-        shadow.position.y = 0.02;
-        airfield.add(shadow);
         scene.add(airfield);
-
-        // One small, shared radial opacity texture, never a text/image design.
-        // If 2D canvas is unavailable, the existing sky photo supplies the clouds.
-        const opacityCanvas = document.createElement("canvas");
-        opacityCanvas.width = 256;
-        opacityCanvas.height = 128;
-        const paint = opacityCanvas.getContext("2d");
-        if (paint) {
-          const puffs = [
-            [65, 71, 54, 0.52],
-            [111, 53, 53, 0.65],
-            [159, 60, 58, 0.6],
-            [202, 77, 45, 0.42],
-            [122, 83, 73, 0.44],
-          ];
-          for (const [x, y, radius, alpha] of puffs) {
-            paint.save();
-            paint.translate(x, y);
-            paint.scale(1, 0.7);
-            const gradient = paint.createRadialGradient(0, 0, 0, 0, 0, radius);
-            gradient.addColorStop(0, `rgba(255,255,255,${alpha})`);
-            gradient.addColorStop(0.48, `rgba(255,255,255,${alpha * 0.55})`);
-            gradient.addColorStop(1, "rgba(255,255,255,0)");
-            paint.fillStyle = gradient;
-            paint.fillRect(-radius, -radius, radius * 2, radius * 2);
-            paint.restore();
-          }
-          const cloudTexture = new THREE.CanvasTexture(opacityCanvas);
-          cloudTexture.colorSpace = THREE.SRGBColorSpace;
-          cloudTexture.generateMipmaps = false;
-          cloudTexture.minFilter = THREE.LinearFilter;
-          cloudTexture.magFilter = THREE.LinearFilter;
-          textures.add(cloudTexture);
-          cloudGroup = new THREE.Group();
-          cloudGroup.name = "sky-atmosphere";
-          const cloudCount = lowPower ? 4 : window.innerWidth <= 800 ? 6 : 8;
-          const layers = [
-            [-4.6, 1.9, -4.8, 7.2, 0.28],
-            [4.9, -1.4, -3.4, 7.8, 0.24],
-            [-3.8, -2.1, 2.5, 6.4, 0.19],
-            [4.8, 2.9, 1.6, 6.1, 0.17],
-            [0.8, 3.9, -6.8, 8.4, 0.21],
-            [-5.7, 0.1, 4.2, 5.5, 0.13],
-            [6.1, 0.6, 4.8, 5.2, 0.13],
-            [1.7, -3.8, -4.2, 8.8, 0.24],
-          ];
-          for (let index = 0; index < cloudCount; index += 1) {
-            const [x, y, z, width, opacity] = layers[index];
-            const material = new THREE.SpriteMaterial({
-              map: cloudTexture,
-              color: index % 2 === 0 ? 0xeaf1ef : 0xd1e2e5,
-              transparent: true,
-              opacity,
-              depthWrite: false,
-              depthTest: true,
-              toneMapped: false,
-            });
-            materials.add(material);
-            const sprite = new THREE.Sprite(material);
-            sprite.scale.set(width, width * 0.5, 1);
-            cloudGroup.add(sprite);
-            // Three sprites use shared internal geometry; track it for teardown.
-            geometries.add(sprite.geometry);
-            clouds.push({ sprite, material, x, y, z, opacity });
-          }
-          scene.add(cloudGroup);
+        landscape = createFlightLandscape(lowPower || softwareRenderer);
+        landscape.geometries.forEach(value => geometries.add(value));
+        landscape.materials.forEach(value => materials.add(value));
+        landscape.textures.forEach(value => textures.add(value));
+        scene.add(landscape.group);
+        // Software WebGL retains the real cloud photo instead of raymarching.
+        // Physical aircraft, buildings, terrain and idle propeller still run.
+        if (!softwareRenderer) {
+          atmosphere = createFlightAtmosphere(
+            lowPower,
+            window.innerWidth <= 800
+          );
+          geometries.add(atmosphere.geometry);
+          textures.add(atmosphere.texture);
+          atmosphere.materials.forEach(value => materials.add(value));
+          scene.add(atmosphere.group);
         }
         invalidate();
       } catch {
