@@ -450,3 +450,49 @@
 .sky-research-copy .site-school-plan h2 {
   font-size: 28px;
 }
+
+/* The actual canvas remains decorative; native buttons provide deliberate play. */
+.sky-research-object-action {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #244b5e;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.sky-research-action-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  font: 500 10px/1.5 var(--font-meta);
+  padding: 6px 9px;
+  background: rgba(244, 249, 248, 0.92);
+  border: 1px solid rgba(29, 70, 88, 0.25);
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.sky-research-object-action:active .sky-research-action-hint {
+  transform: scale(0.97);
+}
+.sky-research-object:not([data-render-status="ready"])
+  .sky-research-object-action,
+.sky-research-home[data-motion="off"] .sky-research-object-action {
+  visibility: hidden;
+}
+.sky-research-object[data-action-status="playing"] .sky-research-action-hint {
+  visibility: hidden;
+}
+.sky-research-object-action:focus-visible {
+  outline-offset: -4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-research-object-action {
+    visibility: hidden;
+  }
+  .sky-research-action-hint {
+    transition: none;
+  }
+}

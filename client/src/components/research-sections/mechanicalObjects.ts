@@ -5,7 +5,7 @@ export type MechanicalSubject = "book" | "microscope" | "coins" | "bell";
 
 type MechanicalObject = {
   root: THREE.Group;
-  animate: (progress: number, seconds: number) => void;
+  animate: (progress: number, seconds: number, actionPulse?: number) => void;
 };
 type Material = THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
 const TAU = Math.PI * 2;
@@ -278,6 +278,11 @@ function screw(
 function progressValue(value: number): number {
   if (Number.isNaN(value)) return 0;
   return Math.min(1, Math.max(0, value));
+}
+
+// Click envelopes are normalized amplitudes, not elapsed time; invalid input is rest.
+function actionValue(value: number): number {
+  return Number.isFinite(value) ? progressValue(value) : 0;
 }
 
 function ease(value: number): number {
@@ -569,17 +574,19 @@ function createBook(): MechanicalObject {
     [-0.55, -0.03, 1.14]
   );
   secondBookmark.rotation.x = -0.17;
-  const animate = (progress: number, _seconds: number) => {
+  const animate = (progress: number, _seconds: number, actionPulse = 0) => {
     const p = ease(progressValue(progress));
-    covers[0].rotation.z = -(0.45 - p * 0.41);
-    covers[1].rotation.z = 0.45 - p * 0.41;
+    const action = actionValue(actionPulse);
+    covers[0].rotation.z = -(0.45 - p * 0.41 + action * 0.16);
+    covers[1].rotation.z = 0.45 - p * 0.41 + action * 0.16;
     for (const { pivot, side, index } of leaves) {
       pivot.rotation.z =
         side *
         (0.015 +
           0.505 * (1 - p) +
           (17 - index) * 0.0018 +
-          Math.sin(p * Math.PI) * (index / 17) * 0.16);
+          Math.sin(p * Math.PI) * (index / 17) * 0.16 +
+          action * (0.12 + (index / 17) * 0.1));
     }
   };
   animate(0, 0);
@@ -1068,13 +1075,16 @@ function createMicroscope(): MechanicalObject {
     );
     fastener.rotation.z = (-side * Math.PI) / 2;
   }
-  const animate = (progress: number, _seconds: number) => {
+  const animate = (progress: number, _seconds: number, actionPulse = 0) => {
     const p = ease(progressValue(progress));
+    const action = actionValue(actionPulse);
     // Exactly one 120-degree indexed change; never accumulate frame-to-frame rotations.
-    turret.rotation.y = (p * TAU) / 3;
-    focus.position.y = 0.77 - p * 0.085;
+    // The click briefly nudges the turret and raises the carriage clear of the specimen.
+    turret.rotation.y = (p * TAU) / 3 + action * 0.55;
+    focus.position.y = 0.77 - p * 0.085 + action * 0.055;
     knobs.forEach((knob, index) => {
-      knob.rotation.y = (index === 0 ? -1 : 1) * p * Math.PI * 0.8;
+      knob.rotation.y =
+        (index === 0 ? -1 : 1) * (p * Math.PI * 0.8 + action * 0.45);
     });
   };
   animate(0, 0);
@@ -1244,7 +1254,9 @@ function createCoins(): MechanicalObject {
       rimMaterial,
       beads
     );
-    const letter = (["S", "K", "K", "Y", "S"] as const)[index];
+    // From the +z/+y homepage camera, the exposed row is coin 1, coin 4, coin 3.
+    // Assign actual contours S, K, Y to that row; the lower stack coins remain S/K.
+    const letter = (["S", "S", "K", "Y", "K"] as const)[index];
     const reliefGeometry = new THREE.ExtrudeGeometry(letterShape(letter), {
       depth: 0.011,
       bevelEnabled: true,
@@ -1254,6 +1266,8 @@ function createCoins(): MechanicalObject {
       curveSegments: 20,
     });
     reliefGeometry.clearGroups();
+    // Glyph +x stays screen-right; glyph +y maps to coin -z (screen-up).
+    // This also puts the extruded cap on the visible +y obverse, without mirroring.
     reliefGeometry.rotateX(-Math.PI / 2);
     mesh(
       pivot,
@@ -1273,8 +1287,9 @@ function createCoins(): MechanicalObject {
     }
     batch(pivot, "reverse-embossed-compass-rays", reverseRelief, rimMaterial);
   });
-  const animate = (progress: number, _seconds: number) => {
+  const animate = (progress: number, _seconds: number, actionPulse = 0) => {
     const p = ease(progressValue(progress));
+    const action = actionValue(actionPulse);
     coins.forEach(({ pivot, home, index }) => {
       pivot.position.copy(home);
       if (index === 1 || index === 3) {
@@ -1284,8 +1299,21 @@ function createCoins(): MechanicalObject {
         pivot.position.y += p * 0.69;
         pivot.position.z += p * 0.09;
       }
-      pivot.rotation.x = index === 4 ? p * 0.26 : index % 2 ? p * 0.09 : 0;
-      pivot.rotation.z = index === 1 ? -p * 0.08 : index === 3 ? p * 0.08 : 0;
+      const side = index < 2 ? -1 : 1;
+      if (index === 4) {
+        pivot.position.y += action * 0.14;
+        pivot.position.z += action * 0.08;
+      } else {
+        pivot.position.x += side * action * (index % 2 ? 0.16 : 0.055);
+        pivot.position.y += action * (index % 2 ? 0.1 : 0.02);
+      }
+      pivot.rotation.x =
+        (index === 4 ? p * 0.26 : index % 2 ? p * 0.09 : 0) +
+        action * (index === 4 ? 0.1 : index % 2 ? 0.05 : 0.02);
+      pivot.rotation.y = action * (index === 4 ? -0.24 : side * 0.16);
+      pivot.rotation.z =
+        (index === 1 ? -p * 0.08 : index === 3 ? p * 0.08 : 0) +
+        action * (index === 4 ? 0.02 : side * 0.05);
     });
   };
   animate(0, 0);
@@ -1440,9 +1468,13 @@ function createBell(): MechanicalObject {
     );
     fastener.rotation.x = Math.PI;
   }
-  const animate = (progress: number, _seconds: number) => {
+  const animate = (progress: number, _seconds: number, actionPulse = 0) => {
+    const p = ease(progressValue(progress));
+    const action = actionValue(actionPulse);
     // Bearing stops bound the travel to 0.115; dome and base never wobble or breathe.
-    plunger.position.y = 0.949 - 0.115 * ease(progressValue(progress));
+    // Release before pressing when already depressed; either action stays inside the bearing stops.
+    const clickTarget = p > 0.5 ? 0 : 1;
+    plunger.position.y = 0.949 - 0.115 * (p + (clickTarget - p) * action);
   };
   animate(0, 0);
   return { root, animate };
@@ -1453,7 +1485,9 @@ function createBell(): MechanicalObject {
  * environment reflections, placement, reduced-motion policy and disposal.
  * Traverse root to collect geometry, material and material texture properties;
  * repeated parts share resources only inside this one factory invocation.
- * animate is absolute/reversible, clamps progress, and intentionally has no idle spin.
+ * animate is absolute/reversible, clamps progress and finite actionPulse to [0, 1],
+ * treats non-finite pulses as rest, and intentionally has no idle spin. A zero or
+ * omitted pulse restores the original scroll pose; the caller owns pulse timing.
  */
 export function createMechanicalObject(
   subject: MechanicalSubject

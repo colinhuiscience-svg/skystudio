@@ -101,7 +101,7 @@ describe("Original content and independent section subjects", () => {
       "USD $1",
       "13+",
       "Email verification required",
-      "Qwen-only",
+      "SKY0.1",
       "not configured or verified",
       "14-day",
     ])
@@ -122,6 +122,10 @@ describe("Original content and independent section subjects", () => {
       expect(html).toContain(href);
     expect(html).toContain("<details");
     expect(html).toContain("Pause 3D motion");
+    expect(html).not.toContain("Qwen-only");
+    expect(html.match(/data-research-action=/g)).toHaveLength(8);
+    expect(html).toContain('aria-label="Play barrel roll animation"');
+    expect(html).toContain('aria-label="Play ring the bell animation"');
   });
   it("mounts the new homepage only and preserves the public-page routing shell", () => {
     const business = source("../../pages/BusinessSite.tsx");

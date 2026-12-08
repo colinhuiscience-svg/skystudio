@@ -22,14 +22,14 @@ function isReadiness(value: unknown): value is Readiness {
     typeof value.coreStatus === "string" &&
     typeof value.launchReady === "boolean" &&
     isRecord(value.checks) &&
-    Object.values(value.checks).every((check) => typeof check === "boolean") &&
+    Object.values(value.checks).every(check => typeof check === "boolean") &&
     isRecord(value.ai) &&
     typeof value.ai.reachability === "string" &&
     typeof value.ai.provenance === "string" &&
     (value.note === undefined || typeof value.note === "string") &&
     (value.externalBlockers === undefined ||
       (Array.isArray(value.externalBlockers) &&
-        value.externalBlockers.every((blocker) => typeof blocker === "string")))
+        value.externalBlockers.every(blocker => typeof blocker === "string")))
   );
 }
 
@@ -113,13 +113,13 @@ export default function Status() {
           <p>
             Once your invite account has verified email, you can save a custom
             focus for human review, write private drafts, use Paper Desk and
-            submit feedback for human review even when Qwen is unavailable. AI
+            submit feedback for human review even when SKY0.1 is unavailable. AI
             credits do not establish provider availability.
           </p>
           <p className="sky-muted">
-            Qwen reachability: {data?.ai?.reachability || "not verified"}. Model
-            provenance: {data?.ai?.provenance || "not verified"}. No alternate
-            model is used.
+            SKY0.1 reachability: {data?.ai?.reachability || "not verified"}.
+            Model provenance: {data?.ai?.provenance || "not verified"}. No
+            alternate model is used.
           </p>
         </section>
         <section className="sky-card pad" style={{ marginTop: 16 }}>

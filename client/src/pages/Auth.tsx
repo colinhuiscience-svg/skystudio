@@ -800,7 +800,7 @@ export default function Auth() {
             <Users size={14} /> Student-first community
           </span>
           <span>
-            <ConciergeBell size={14} /> Qwen Concierge, when configured
+            <ConciergeBell size={14} /> SKY0.1 Concierge, when configured
           </span>
         </div>
         <div className="sky-auth-note">
@@ -860,7 +860,7 @@ export default function Auth() {
             does not accept prompts or call a model.
           </p>
           <p>
-            Qwen-only service is configured separately by the SKY owner.
+            SKY0.1 service is configured separately by the SKY owner.
             Availability is not guaranteed. Concierge use is not free or
             unlimited: sending needs an eligible plan or beta AI credits, and
             each successful response uses the sender's allowance. Wisp has no AI

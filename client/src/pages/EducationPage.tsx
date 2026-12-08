@@ -140,10 +140,9 @@ export default function EducationPage() {
           review without AI.
         </p>
         <p>
-          AI requires consent, remaining credits and a working Qwen-only
-          service. The Qwen endpoint and model are not configured or verified
-          yet. A school inquiry does not unlock AI or change existing account
-          limits.
+          AI requires consent, remaining credits and a working SKY0.1 service.
+          The SKY0.1 endpoint and model are not configured or verified yet. A
+          school inquiry does not unlock AI or change existing account limits.
         </p>
       </section>
 

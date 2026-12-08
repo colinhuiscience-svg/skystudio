@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type * as Three from "three";
+import { ObjectActionTimeline, composeObjectPose } from "./objectActions";
 import {
   RESEARCH_SUBJECTS,
   damp,
@@ -11,7 +12,7 @@ import {
 
 type SubjectObject = {
   root: Three.Group;
-  animate: (progress: number, seconds: number) => void;
+  animate: (progress: number, seconds: number, actionPulse?: number) => void;
 };
 type Cached = SubjectObject & {
   lastUsed: number;
@@ -79,6 +80,21 @@ export default function SectionRenderer({
     const pending = new Map<ResearchSubject, AbortController>();
     const assetFailures = new Set<ResearchSubject>();
     const pointer = new Map<ResearchSubject, { x: number; y: number }>();
+    const actions = new ObjectActionTimeline();
+    const setActionState = (host: HTMLElement, status: "playing" | "idle") => {
+      host.dataset.actionStatus = status;
+      host
+        .querySelector("button")
+        ?.setAttribute("aria-busy", String(status === "playing"));
+      if (status === "idle") host.dataset.actionProgress = "0";
+    };
+    const cancelActions = () => {
+      actions.cancel();
+      hosts.forEach(host => {
+        if (host.dataset.actionStatus === "playing")
+          setActionState(host, "idle");
+      });
+    };
     const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let observer: IntersectionObserver | null = null;
@@ -90,6 +106,7 @@ export default function SectionRenderer({
       lastTime = 0;
     };
     const cleanupScene = () => {
+      cancelActions();
       for (const controller of pending.values()) controller.abort();
       pending.clear();
       for (const object of cache.values()) dispose?.(object.root);
@@ -162,7 +179,11 @@ export default function SectionRenderer({
         const host = hosts.find(
           entry => entry.dataset.researchObject === subject
         );
-        if (host) host.dataset.renderStatus = "idle";
+        actions.cancel(subject);
+        if (host) {
+          host.dataset.renderStatus = "idle";
+          setActionState(host, "idle");
+        }
       }
     };
     const adopt = (subject: ResearchSubject, object: SubjectObject) => {
@@ -400,6 +421,13 @@ export default function SectionRenderer({
       }
       const active = hosts.filter(host => visible(host));
       const moving = !pausedRef.current && !reduced.matches && !keyboardReading;
+      if (!moving) cancelActions();
+      hosts.forEach(host => {
+        if (host.dataset.actionStatus === "playing" && !visible(host)) {
+          actions.cancel(host.dataset.researchObject as ResearchSubject);
+          setActionState(host, "idle");
+        }
+      });
       const cap = software ? 15 : innerWidth <= 700 ? 24 : 30;
       if (moving && now - lastDraw < 1000 / cap) {
         invalidate();
@@ -443,16 +471,23 @@ export default function SectionRenderer({
         const point = pointer.get(subject) || { x: 0, y: 0 };
         object.x = moving ? damp(object.x, point.x, dt) : 0;
         object.y = moving ? damp(object.y, point.y, dt) : 0;
-        const pose = subjectPose(
+        const basePose = subjectPose(
           subject,
           object.progress,
           object.x,
           object.y,
           moving
         );
+        const action = actions.sample(subject, now);
+        const pose = composeObjectPose(subject, basePose, action);
         object.root.rotation.set(...pose.rotation);
         object.root.position.set(...pose.position);
-        object.animate(moving ? object.progress : 0.42, seconds);
+        object.animate(moving ? object.progress : 0.42, seconds, action.pulse);
+        if (host.dataset.actionStatus === "playing") {
+          if (action.active)
+            host.dataset.actionProgress = action.progress.toFixed(4);
+          else setActionState(host, "idle");
+        }
         for (const cached of cache.values())
           cached.root.visible = cached === object;
         const worldHeight = Math.max(5.7, (5.7 * rect.height) / rect.width);
@@ -501,6 +536,7 @@ export default function SectionRenderer({
       inView = rect.bottom > 0 && rect.top < innerHeight;
       if (inView) invalidate();
       else {
+        cancelActions();
         cancel();
         canvas.style.visibility = "hidden";
       }
@@ -541,7 +577,44 @@ export default function SectionRenderer({
       pointer.clear();
       invalidate();
     };
+    const onActivate = (event: Event) => {
+      if (
+        disposed ||
+        failed ||
+        document.hidden ||
+        pausedRef.current ||
+        reduced.matches ||
+        !inView
+      )
+        return;
+      const subject = (event as CustomEvent<{ subject?: ResearchSubject }>)
+        .detail?.subject;
+      if (!subject || !RESEARCH_SUBJECTS.some(item => item.subject === subject))
+        return;
+      const host = hosts.find(
+        entry => entry.dataset.researchObject === subject
+      );
+      if (
+        !host ||
+        !visible(host) ||
+        host.dataset.renderStatus !== "ready" ||
+        !cache.get(subject)?.drawn
+      )
+        return;
+      if (!actions.begin(subject, performance.now())) return;
+      keyboardReading = false;
+      setActionState(host, "playing");
+      host.dataset.actionCount = String(
+        (Number(host.dataset.actionCount) || 0) + 1
+      );
+      invalidate();
+    };
     const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key === " " &&
+        (event.target as Element | null)?.closest?.("[data-research-action]")
+      )
+        return;
       if (
         [
           "Tab",
@@ -555,6 +628,7 @@ export default function SectionRenderer({
         ].includes(event.key)
       ) {
         keyboardReading = true;
+        cancelActions();
         pointer.clear();
         invalidate();
       }
@@ -565,6 +639,7 @@ export default function SectionRenderer({
     };
     const onVisibility = () => {
       if (document.hidden) {
+        cancelActions();
         cancel();
         pending.forEach(controller => controller.abort());
       } else onScroll();
@@ -577,6 +652,7 @@ export default function SectionRenderer({
     window.addEventListener("resize", onScroll, { passive: true });
     window.addEventListener("pointermove", onPointer, { passive: true });
     root.addEventListener("pointerleave", onLeave, { passive: true });
+    root.addEventListener("research-object-activate", onActivate);
     window.addEventListener("keydown", onKey);
     window.addEventListener("wheel", onWheel, { passive: true });
     window.addEventListener("touchstart", onWheel, { passive: true });
@@ -593,6 +669,7 @@ export default function SectionRenderer({
         inView = entries.some(entry => entry.isIntersecting);
         if (inView) invalidate();
         else {
+          cancelActions();
           cancel();
           canvas.style.visibility = "hidden";
         }
@@ -610,6 +687,7 @@ export default function SectionRenderer({
       window.removeEventListener("resize", onScroll);
       window.removeEventListener("pointermove", onPointer);
       root.removeEventListener("pointerleave", onLeave);
+      root.removeEventListener("research-object-activate", onActivate);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("touchstart", onWheel);

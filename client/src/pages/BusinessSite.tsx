@@ -38,7 +38,7 @@ const featureGroups = [
     icon: Layers3,
     eyebrow: "01 / Publish",
     title: "Research in progress has a home.",
-    body: "Turn a rough observation, note, dataset, or code idea into a clear article that other students can actually respond to. Custom focus and feedback can be saved for human review when AI consent is absent or Qwen is unavailable.",
+    body: "Turn a rough observation, note, dataset, or code idea into a clear article that other students can actually respond to. Custom focus and feedback can be saved for human review when AI consent is absent or SKY0.1 is unavailable.",
     items: [
       "Custom focus review",
       "Drafts and published work",
@@ -50,7 +50,7 @@ const featureGroups = [
     icon: ConciergeBell,
     eyebrow: "02 / Think",
     title: "A coach that keeps your thinking yours.",
-    body: "When available, the optional guide-only Concierge helps narrow questions, stress-test methods, and identify the next test. The Qwen-only endpoint and model are not configured or verified yet; manual research remains available.",
+    body: "When available, the optional guide-only Concierge helps narrow questions, stress-test methods, and identify the next test. The SKY0.1 endpoint and model are not configured or verified yet; manual research remains available.",
     items: [
       "Optional, consent-based coaching",
       "Paper Desk tutor when available",
@@ -61,7 +61,7 @@ const featureGroups = [
     icon: Users,
     eyebrow: "03 / Collaborate",
     title: "Make a useful connection actionable.",
-    body: "Invite another student to partner, accept requests, and keep a shared research thread visible in a two-person team room. Team membership is free; model requests require consent, credits and an available Qwen host.",
+    body: "Invite another student to partner, accept requests, and keep a shared research thread visible in a two-person team room. Team membership is free; model requests require consent, credits and an available SKY0.1 host.",
     items: [
       "Partnership requests",
       "Free team pages",
@@ -90,7 +90,7 @@ const updates = [
     date: "Nov 2026",
     label: "Collaboration",
     title: "Partnerships and teams",
-    body: "Students can invite peers into two-person research teams. Team membership is free; shared Concierge requests need available credits, the required consent and an available Qwen host. Wisp has no AI credits.",
+    body: "Students can invite peers into two-person research teams. Team membership is free; shared Concierge requests need available credits, the required consent and an available SKY0.1 host. Wisp has no AI credits.",
   },
   {
     version: "V4",
@@ -132,7 +132,7 @@ const updates = [
     date: "7 Dec 2026",
     label: "Beta essentials",
     title: "Safer private testing, with launch gates still open",
-    body: "This sprint adds safer account and invite handling, recoverable draft saves, consent-aware AI paths, human focus and feedback review, scoped exports, account retirement, no-contact checks, and opt-in beta metrics. Wisp remains at zero AI credits. Real inbox delivery, Qwen reachability and artifact identity, measured capacity, provider restore, payments and legal review still need external evidence. These beta build notes are not a launch certification.",
+    body: "This sprint adds safer account and invite handling, recoverable draft saves, consent-aware AI paths, human focus and feedback review, scoped exports, account retirement, no-contact checks, and opt-in beta metrics. Wisp remains at zero AI credits. Real inbox delivery, SKY0.1 reachability and artifact identity, measured capacity, provider restore, payments and legal review still need external evidence. These beta build notes are not a launch certification.",
   },
   {
     version: "V10",
@@ -153,14 +153,14 @@ const updates = [
     date: "7 Dec 2026",
     label: "AI and collaboration",
     title: "Consent stays central to the Concierge",
-    body: "Optional AI processing remains Qwen-only. Feedback review requires consent from the article author and feedback writer; shared team context requires consent from current members and historical writers. AI requests remain subject to credits, authorization and a working Qwen host, which has not yet been verified.",
+    body: "Optional SKY0.1 processing uses the configured model-only provider path. Feedback review requires consent from the article author and feedback writer; shared team context requires consent from current members and historical writers. AI requests remain subject to credits, authorization and a working SKY0.1 host, which has not yet been verified.",
   },
   {
     version: "V13",
     date: "7 Dec 2026",
     label: "Beta access",
     title: "The beta remains 13+",
-    body: "The owner confirmed that beta signup continues to require users to be 13 or older. Worldwide access is the intended scope; all-age access is a longer-term goal subject to legal review. Email delivery, Qwen, support operations, privacy, payments and production capacity still require separate verification before launch.",
+    body: "The owner confirmed that beta signup continues to require users to be 13 or older. Worldwide access is the intended scope; all-age access is a longer-term goal subject to legal review. Email delivery, SKY0.1, support operations, privacy, payments and production capacity still require separate verification before launch.",
   },
 ];
 
@@ -188,7 +188,7 @@ const faqs = [
   ],
   [
     "Does the Concierge write my research for me?",
-    "No. The optional guide-only Concierge is designed to ask questions, identify assumptions and suggest tests, not produce a full paper. Anonymous public Concierge content is explanatory only: it does not make model requests. The Qwen-only endpoint and model are not configured or verified yet, and there is no alternate-model fallback.",
+    "No. The optional guide-only Concierge is designed to ask questions, identify assumptions and suggest tests, not produce a full paper. Anonymous public Concierge content is explanatory only: it does not make model requests. The SKY0.1 endpoint and model are not configured or verified yet, and there is no alternate-model fallback.",
   ],
   [
     "What are coins and AI credits?",
@@ -196,7 +196,7 @@ const faqs = [
   ],
   [
     "How do partnerships work?",
-    "Invite another SKY student from an article. If they accept, you get a free two-person team page, within the existing partnership limits. A shared UI plan gate labelled Wisp+ does not create a usable model allowance: sending requires Nebula, Supernova or beta credits, an available Qwen host, and AI consent from every current team member and every historical writer whose content is in the thread. Block and no-contact restrictions also apply.",
+    "Invite another SKY student from an article. If they accept, you get a free two-person team page, within the existing partnership limits. A shared UI plan gate labelled Wisp+ does not create a usable model allowance: sending requires Nebula, Supernova or beta credits, an available SKY0.1 host, and AI consent from every current team member and every historical writer whose content is in the thread. Block and no-contact restrictions also apply.",
   ],
   [
     "Can I work without AI consent?",
@@ -204,7 +204,7 @@ const faqs = [
   ],
   [
     "What is sent to external services?",
-    "With the required consent, prompts and relevant article, feedback, paper or team context can be processed by the configured external Qwen host. A model alias is not proof of model provenance, and SKY cannot guarantee the host's training, retention or security policy. Research searches and external paper/PDF links contact their respective hosts independently of AI consent. Read the draft Privacy and AI notices before sharing sensitive material.",
+    "With the required consent, prompts and relevant article, feedback, paper or team context can be processed by the configured external AI host. A model alias is not proof of model provenance, and SKY cannot guarantee the host's training, retention or security policy. Research searches and external paper/PDF links contact their respective hosts independently of AI consent. Read the draft Privacy and AI notices before sharing sensitive material.",
   ],
   [
     "Does an invite replace email verification?",
@@ -418,7 +418,7 @@ function FeaturesPage() {
           Supernova adds 300 AI credits, profile decoration affordances and
           founder-DM requests. Verified invite access, not a paid plan alone,
           determines beta-registry eligibility. AI requests remain optional and
-          depend on consent, remaining credits and a verified available Qwen
+          depend on consent, remaining credits and a verified available SKY0.1
           host.
         </p>
         <Link className="site-text-link" href="/auth">
@@ -438,7 +438,7 @@ function PricingPage() {
       <PageIntro
         eyebrow="Pricing / cloud access"
         title="More runway, not more noise."
-        body="Choose the amount of publishing and guided thinking time that fits your research habit. Coins and AI credits are separate limits. The Qwen-only endpoint and model are not configured or verified yet; these allowances are not an availability or capacity promise."
+        body="Choose the amount of publishing and guided thinking time that fits your research habit. Coins and AI credits are separate limits. The SKY0.1 endpoint and model are not configured or verified yet; these allowances are not an availability or capacity promise."
       />
       <section className="site-feature-stack site-pricing-list">
         {PUBLIC_PLANS.map(({ name, price, allowance, body }, index) => (
@@ -994,7 +994,7 @@ function TestersPage() {
           </p>
           <p>
             AI tools remain subject to optional consent, credits and external
-            Qwen availability. Support:{" "}
+            SKY0.1 availability. Support:{" "}
             <a href="mailto:colinbearrr@icloud.com">colinbearrr@icloud.com</a>.
             Moderation responsibilities and response times still require
             confirmation.

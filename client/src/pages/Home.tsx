@@ -474,7 +474,7 @@ function FocusModal({
     >
       <p>
         Type your own research area. Human review is available without AI. If
-        you choose Qwen, your focus is sent only with AI consent; a service
+        you choose SKY0.1, your focus is sent only with AI consent; a service
         failure still saves it for human review.
       </p>
       <label className="sky-label" htmlFor="custom-focus">
@@ -624,7 +624,7 @@ function FeedView({
           <p>
             {focusReady
               ? "Use the focus filters to explore this field and adjacent questions."
-              : "Save your own focus, with human review or consent-based Qwen review. Your initial 10 signup coins are already included."}
+              : "Save your own focus, with human review or consent-based SKY0.1 review. Your initial 10 signup coins are already included."}
           </p>
         </div>
         <button className="sky-quiet-btn" onClick={openFocus}>
@@ -885,7 +885,7 @@ function ConciergeView({
           <div className="sky-eyebrow">AI / research thinking partner</div>
           <h1 className="sky-view-title">Guide-only Concierge.</h1>
           <p className="sky-view-subtitle">
-            Ask about your own question, evidence or method. Qwen availability
+            Ask about your own question, evidence or method. SKY0.1 availability
             is separate from your credit balance.
           </p>
         </div>
@@ -2453,13 +2453,13 @@ function ProfileView({
               }
             />{" "}
             Allow SKY to send my focus, prompts, selected paper context,
-            published article context and feedback to the configured Qwen
+            published article context and feedback to the configured SKY0.1
             service, including shared team history when all participants consent
           </label>
           <p className="sky-muted">
             AI output can be inaccurate and is not legal, medical, financial, or
             other professional advice. SKY does not currently train models on
-            your content. The Qwen host operator’s data handling must be
+            your content. The configured AI host operator’s data handling must be
             verified before release. Consent can be withdrawn here.
           </p>
           <label className="sky-toggle">

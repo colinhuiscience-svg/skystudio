@@ -169,17 +169,23 @@ export function createLoadedObject(subject: ResearchSubject, gltf: GLTF) {
       : [];
   return {
     root,
-    animate(progress: number, seconds: number) {
-      if (propeller) propeller.rotation.x = seconds * 19;
+    animate(progress: number, seconds: number, actionPulse = 0) {
+      const pulse = Math.max(
+        0,
+        Math.min(1, Number.isFinite(actionPulse) ? actionPulse : 0)
+      );
+      if (propeller) propeller.rotation.x = seconds * 19 + pulse * 0.8;
       const p = Math.max(
         0,
         Math.min(1, Number.isFinite(progress) ? progress : 0.42)
       );
       for (const { joint, rest } of joints) {
         joint.rotation.copy(rest);
-        if (joint.name === "head") joint.rotation.y += (p - 0.42) * 0.5;
-        else if (joint.name === "arm003") joint.rotation.z += (p - 0.42) * 0.2;
-        else joint.rotation.x += (p - 0.42) * 0.15;
+        if (joint.name === "head")
+          joint.rotation.y += (p - 0.42) * 0.5 + pulse * 0.65;
+        else if (joint.name === "arm003")
+          joint.rotation.z += (p - 0.42) * 0.2 + pulse * 0.16;
+        else joint.rotation.x += (p - 0.42) * 0.15 - pulse * 0.12;
       }
       if (mixer)
         mixer.setTime(p * Math.max(...clips.map(clip => clip.duration), 1));

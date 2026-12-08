@@ -15,6 +15,7 @@ import SchoolEducationPlan, {
 } from "@/components/SchoolEducationPlan";
 import { PUBLIC_PLANS } from "@/components/flight-journey/publicPricing";
 import { RESEARCH_SUBJECTS, sectionSide } from "./sectionMotion";
+import { OBJECT_ACTIONS } from "./objectActions";
 import "./research-sections.css";
 const SectionRenderer = lazy(() => import("./SectionRenderer"));
 class RenderBoundary extends Component<
@@ -59,11 +60,28 @@ function ResearchSection({
           <div
             className="sky-research-object"
             data-research-object={subject.subject}
-            aria-hidden="true"
           >
-            <div className="sky-research-object-placeholder">
+            <div className="sky-research-object-placeholder" aria-hidden="true">
               <span>3D study / {subject.label.split(" / ")[0]}</span>
             </div>
+            <button
+              type="button"
+              className="sky-research-object-action"
+              data-research-action={subject.subject}
+              aria-label={`Play ${OBJECT_ACTIONS[subject.subject].label.toLowerCase()} animation`}
+              onClick={event =>
+                event.currentTarget.dispatchEvent(
+                  new CustomEvent("research-object-activate", {
+                    bubbles: true,
+                    detail: { subject: subject.subject },
+                  })
+                )
+              }
+            >
+              <span className="sky-research-action-hint">
+                Play {OBJECT_ACTIONS[subject.subject].label.toLowerCase()}
+              </span>
+            </button>
           </div>
           <div className="sky-research-object-caption" aria-hidden="true">
             <span>
@@ -114,7 +132,7 @@ export default function ResearchHome({
         </Suspense>
       </RenderBoundary>
       <div className="sky-research-controls">
-        <span>Scroll to move. Cursor to explore.</span>
+        <span>Scroll to move. Cursor to explore. Click a model to play.</span>
         <button
           type="button"
           onClick={() => setPaused(value => !value)}
@@ -324,7 +342,7 @@ export default function ResearchHome({
         </div>
         <SchoolEducationPlan />
         <p className="sky-research-note">
-          The Qwen-only endpoint and model are not configured or verified yet.
+          The SKY0.1 endpoint and model are not configured or verified yet.
           Model credits do not guarantee availability, free hosting or unlimited
           AI. Verified invite accounts receive temporary Supernova during beta;
           accounts and consumed invite bindings remain after beta.
@@ -391,8 +409,8 @@ export default function ResearchHome({
           </a>
         </div>
         <p className="sky-research-note">
-          Qwen, email delivery, payment flows and production capacity still need
-          real-service verification.
+          SKY0.1, email delivery, payment flows and production capacity still
+          need real-service verification.
         </p>
         <p className="sky-research-credits">
           3D subjects are illustrations.{" "}

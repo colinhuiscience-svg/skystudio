@@ -119,12 +119,12 @@ describe("Education marketing and contact-only school plan", () => {
     }
   );
 
-  it("preserves beta eligibility, public publishing and unverified optional Qwen boundaries", () => {
+  it("preserves beta eligibility, public publishing and unverified optional SKY0.1 boundaries", () => {
     const html = render(React.createElement(EducationPage));
     expect(html).toContain("13+ admission");
     expect(html).toContain("invite-based account");
     expect(html).toContain("not a private");
-    expect(html).toContain("working Qwen-only service");
+    expect(html).toContain("working SKY0.1 service");
     expect(html).toContain("not configured or verified yet");
     expect(html).toContain("does not unlock AI");
     expect(html).toContain("not currently included");

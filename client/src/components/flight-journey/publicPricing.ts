@@ -1,3 +1,5 @@
+import { SKY_MODEL_DISPLAY_NAME } from "@/lib/modelBrand";
+
 // Existing public pricing facts, shared by the reference page and the journey.
 // This is presentation only; server-owned billing and allowances remain unchanged.
 export const PUBLIC_PLANS = [
@@ -11,7 +13,7 @@ export const PUBLIC_PLANS = [
     name: "Nebula",
     price: "USD $8 / month",
     allowance: "75 publishing coins · 100 AI credits",
-    body: "Everything in Wisp, a partnership limit of 20, and credits for optional Concierge responses and paper tutoring when Qwen is available and required consent is present.",
+    body: `Everything in Wisp, a partnership limit of 20, and credits for optional Concierge responses and paper tutoring when ${SKY_MODEL_DISPLAY_NAME} is available and required consent is present.`,
   },
   {
     name: "Supernova",

@@ -239,6 +239,7 @@ describe("business-ui-fix: passing public control and content checks", () => {
       "/legal/ai",
       "/legal/refunds",
       "/flight/CREDITS.md",
+      "/research-objects/CREDITS.md",
       "#runway",
       "#heading",
       "#evidence",
@@ -652,7 +653,7 @@ describe("business-ui-fix: confirmed defect regressions", () => {
     expect(html).toMatch(
       /href="\/auth#signup"[^>]*class="site-primary-button"/
     );
-    expect(html).toContain("Enter the beta with your invite code");
+    expect(html).toContain("Create your workspace");
     const authSource = readFileSync(
       new URL("./Auth.tsx", import.meta.url),
       "utf8"
