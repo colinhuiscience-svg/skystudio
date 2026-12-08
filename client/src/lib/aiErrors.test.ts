@@ -13,6 +13,8 @@ describe("formatAiError", () => {
   });
 
   it("handles provider failures as recoverable", () => {
-    expect(formatAiError("CONCIERGE_PROVIDER_ERROR:Ollama request failed", "paper tutor")).toContain("credit was not used");
+    const message = formatAiError("CONCIERGE_PROVIDER_ERROR:Ollama request failed", "paper tutor");
+    expect(message).toContain("could not confirm");
+    expect(message).not.toContain("credit was not used");
   });
 });

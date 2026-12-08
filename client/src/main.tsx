@@ -5,7 +5,7 @@ import { httpBatchLink, TRPCClientError } from "@trpc/client";
 import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
-import { startLogin } from "./const";
+import { startEmailLogin } from "./const";
 import { clearPreviewSessionToken, listenForLogout } from "./lib/authSession";
 import { IS_STATIC_PREVIEW } from "./lib/staticPreview";
 import { apiFetch } from "./lib/apiFetch";
@@ -34,13 +34,13 @@ const redirectToLoginIfUnauthorized = (error: unknown) => {
 
   clearPreviewSessionToken();
 
-  startLogin();
+  startEmailLogin();
 };
 
 if (typeof window !== "undefined" && !IS_STATIC_PREVIEW) {
   listenForLogout(() => {
     clearPreviewSessionToken();
-    if (window.location.pathname !== "/auth") window.location.assign("/auth");
+    startEmailLogin();
   });
 }
 
@@ -64,6 +64,8 @@ const trpcClient = trpc.createClient({
   links: [
     httpBatchLink({
       url: `${apiBase}/api/trpc`,
+      // Match the server's API_MAX_BATCH_ITEMS. Never split/retry a failed POST.
+      maxItems: 10,
       transformer: superjson,
       headers() {
         // Preview auto-login fallback: when the browser blocks iframe cookies

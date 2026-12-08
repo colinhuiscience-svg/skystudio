@@ -35,6 +35,11 @@ const MAX_MESSAGE_BYTES = 64 * 1024;
 const MAX_REQUEST_BYTES = 128 * 1024;
 const MAX_RESPONSE_BYTES = 128 * 1024;
 const MAX_OUTPUT_CHARS = 16_000;
+const MAX_HISTORY_MESSAGES = 8;
+// A small extra window recovers whole turns across dangling boundary rows.
+const HISTORY_SCAN_MESSAGES = MAX_HISTORY_MESSAGES + 2;
+// Covers the bounded model identifier and fixed callQwen request envelope.
+const REQUEST_ENVELOPE_RESERVE_BYTES = 1024;
 const REACHABILITY_TTL_MS = 60_000;
 
 function boundedInteger(
@@ -219,6 +224,9 @@ const completionSchema = z.object({
   choices: z
     .array(
       z.object({
+        // Missing metadata remains compatible; explicit incomplete/tool/filtered
+        // answers must never be persisted or charged as validated completions.
+        finish_reason: z.literal("stop").optional(),
         message: z.object({
           content: z.union([
             contentSchema,
@@ -528,7 +536,7 @@ export async function conciergeReply(
   return callQwen(
     () => {
       prompt = input(z.string().trim().min(1).max(MAX_INPUT_CHARS), prompt);
-      if (!Array.isArray(history) || history.length > 1000)
+      if (!Array.isArray(history))
         throw new QwenProviderError("QWEN_INVALID_INPUT");
       const recent = input(
         z
@@ -540,18 +548,35 @@ export async function conciergeReply(
               })
               .strict()
           )
-          .max(8),
-        history.slice(-8)
+          .max(HISTORY_SCAN_MESSAGES),
+        history.slice(-HISTORY_SCAN_MESSAGES)
       );
-      return [
-        {
-          role: "system",
-          content:
-            "You are SKY Concierge, a guide-only research coach for self-directed high-school and early-university students. Never invent research ideas for the user, never turn a vague prompt into a new topic on your own, and never write a full essay, paper, literature review, or submission-ready section. Use the user's own idea as the starting point. Ask one or two clarifying questions, identify assumptions, suggest a method or next test, and offer outlines or sentence starters only when requested. You may explain concepts briefly, but keep the user doing the thinking and writing. Do not pretend to be a credentialed expert, do not fabricate sources, and do not publish on the user's behalf. Respond directly to the latest message and finish every response completely.",
-        },
-        ...recent,
-        { role: "user", content: prompt },
-      ];
+      const system: ChatMessage = {
+        role: "system",
+        content:
+          "You are SKY Concierge, a guide-only research coach for self-directed high-school and early-university students. Never invent research ideas for the user, never turn a vague prompt into a new topic on your own, and never write a full essay, paper, literature review, or submission-ready section. Use the user's own idea as the starting point. Ask one or two clarifying questions, identify assumptions, suggest a method or next test, and offer outlines or sentence starters only when requested. You may explain concepts briefly, but keep the user doing the thinking and writing. Do not pretend to be a credentialed expert, do not fabricate sources, and do not publish on the user's behalf. Respond directly to the latest message and finish every response completely.",
+      };
+      const current: ChatMessage = { role: "user", content: prompt };
+      let bytes = Buffer.byteLength(system.content, "utf8") + Buffer.byteLength(prompt, "utf8");
+      if (bytes > MAX_MESSAGE_BYTES)
+        throw new QwenProviderError("QWEN_INVALID_INPUT");
+      const fitted: ChatMessage[] = [];
+      // Only adjacent user/assistant pairs are complete turns. Keep a newest
+      // suffix, never an orphan answer, partial turn, or sliced historical text.
+      for (let i = recent.length - 1; i > 0 && fitted.length < MAX_HISTORY_MESSAGES; i--) {
+        if (recent[i].role !== "assistant" || recent[i - 1].role !== "user") continue;
+        const pair = [recent[i - 1], recent[i]];
+        const pairBytes = pair.reduce((size, message) => size + Buffer.byteLength(message.content, "utf8"), 0);
+        const candidate = [system, ...pair, ...fitted, current];
+        if (
+          bytes + pairBytes > MAX_MESSAGE_BYTES ||
+          Buffer.byteLength(JSON.stringify(candidate), "utf8") > MAX_REQUEST_BYTES - REQUEST_ENVELOPE_RESERVE_BYTES
+        ) break;
+        fitted.unshift(...pair);
+        bytes += pairBytes;
+        i--;
+      }
+      return [system, ...fitted, current];
     },
     900,
     undefined,

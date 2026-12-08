@@ -1,5 +1,9 @@
 import express from "express";
 import { Readable } from "node:stream";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { loadIntegratedSource } from "./tests-integration-fix-runtime.mjs";
+import { conciergeProviderStatus } from "./ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { createConnection } = vi.hoisted(() => ({ createConnection: vi.fn() }));
@@ -25,6 +29,20 @@ vi.mock("./trustedOrigins", () => ({
     ["https://preview.test", "https://sky-studio.manus.space"].includes(value),
 }));
 
+let mockDatabaseUrl = "";
+let isolatedReadiness: any;
+async function loadReadiness() {
+  if (!isolatedReadiness) {
+    // Configured readiness controls execute unchanged source and every original
+    // negative assertion, but only a VM process receives the synthetic DSN.
+    const env = new Proxy(process.env, { get(target, key) { return key === "DATABASE_URL" ? mockDatabaseUrl : target[key as string]; } });
+    isolatedReadiness = loadIntegratedSource("./readiness.ts", {
+      existsSync, resolve, createConnection, conciergeProviderStatus,
+      Date: class extends Date { constructor() { super(Date.now()); } static now() { return Date.now(); } },
+    }, env);
+  }
+  return isolatedReadiness;
+}
 function response() {
   const headers: Record<string, string> = {};
   const res: any = {
@@ -69,6 +87,7 @@ const request = (extra: object = {}) => ({
 
 beforeEach(() => {
   vi.resetModules();
+  mockDatabaseUrl = ""; isolatedReadiness = undefined;
   for (const key of [
     "DATABASE_URL",
     "RESEND_API_KEY",
@@ -91,6 +110,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  expect(process.env.DATABASE_URL).toBe("");
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -297,7 +317,7 @@ describe("beta runtime request guards", () => {
 
 describe("beta readiness does not certify external launch gates", () => {
   it("never runs inference and does not mark missing services or a document as verified", async () => {
-    const { getReadiness } = await import("./readiness");
+    const { getReadiness } = await loadReadiness();
     const result = await getReadiness();
     expect(result).toMatchObject({
       coreStatus: "healthy",
@@ -320,7 +340,7 @@ describe("beta readiness does not certify external launch gates", () => {
   it("requires an explicit email sender and test-only Stripe configuration", async () => {
     vi.stubEnv("RESEND_API_KEY", "private-resend-test");
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_do_not_use");
-    const { getReadiness } = await import("./readiness");
+    const { getReadiness } = await loadReadiness();
     expect((await getReadiness()).checks).toMatchObject({
       emailConfigured: false,
       stripeConfigured: false,
@@ -341,11 +361,11 @@ describe("beta readiness does not certify external launch gates", () => {
     );
   });
   it("checks only SELECT 1, caches the live read and closes its own connection", async () => {
-    vi.stubEnv("DATABASE_URL", "mysql://fixture:private-db@db.test/fixture");
+    mockDatabaseUrl = "mysql://fixture:private-db@db.test/fixture";
     const query = vi.fn().mockResolvedValue([[{ "1": 1 }], []]);
     const end = vi.fn().mockResolvedValue(undefined);
     createConnection.mockResolvedValue({ query, end, destroy: vi.fn() });
-    const { getReadiness } = await import("./readiness");
+    const { getReadiness } = await loadReadiness();
     const [a, b] = await Promise.all([getReadiness(), getReadiness()]);
     expect(a.checks.databaseReachable).toBe(true);
     expect(b.checks.databaseReachable).toBe(true);
@@ -361,14 +381,14 @@ describe("beta readiness does not certify external launch gates", () => {
     expect(a.launchReady).toBe(false);
   });
   it("times out a stalled database probe, destroys it and suppresses driver details", async () => {
-    vi.stubEnv("DATABASE_URL", "mysql://fixture:private-db@db.test/fixture");
+    mockDatabaseUrl = "mysql://fixture:private-db@db.test/fixture";
     const destroy = vi.fn();
     createConnection.mockResolvedValue({
       query: () => new Promise(() => {}),
       destroy,
       end: vi.fn(),
     });
-    const { getReadiness } = await import("./readiness");
+    const { getReadiness } = await loadReadiness();
     vi.useFakeTimers();
     const pending = getReadiness();
     await vi.advanceTimersByTimeAsync(5001);
@@ -455,13 +475,13 @@ describe("beta runtime integration edges without listeners", () => {
     expect(createConnection).not.toHaveBeenCalled();
   });
   it("refreshes expired database evidence without sharing application connections", async () => {
-    vi.stubEnv("DATABASE_URL", "mysql://fixture:private-db@db.test/fixture");
+    mockDatabaseUrl = "mysql://fixture:private-db@db.test/fixture";
     createConnection.mockImplementation(async () => ({
       query: vi.fn().mockResolvedValue([[{ "1": 1 }], []]),
       end: vi.fn().mockResolvedValue(undefined),
       destroy: vi.fn(),
     }));
-    const { getReadiness } = await import("./readiness");
+    const { getReadiness } = await loadReadiness();
     await getReadiness();
     vi.useFakeTimers();
     await vi.advanceTimersByTimeAsync(15001);
@@ -469,18 +489,18 @@ describe("beta runtime integration edges without listeners", () => {
     expect(createConnection).toHaveBeenCalledTimes(2);
   });
   it("suppresses database driver errors and never returns a DSN", async () => {
-    vi.stubEnv("DATABASE_URL", "mysql://fixture:private-db@db.test/fixture");
+    mockDatabaseUrl = "mysql://fixture:private-db@db.test/fixture";
     createConnection.mockRejectedValue(
       new Error("mysql://fixture:private-db@db.test/fixture")
     );
-    const { getReadiness } = await import("./readiness");
+    const { getReadiness } = await loadReadiness();
     const result = await getReadiness();
     expect(result.database.status).toBe("unreachable");
     expect(result.launchReady).toBe(false);
     expect(JSON.stringify(result)).not.toMatch(/private-db|db\.test/);
   });
   it("destroys a connection arriving after the deadline without running SELECT", async () => {
-    vi.stubEnv("DATABASE_URL", "mysql://fixture:private-db@db.test/fixture");
+    mockDatabaseUrl = "mysql://fixture:private-db@db.test/fixture";
     let release!: (value: unknown) => void;
     createConnection.mockImplementation(
       () =>
@@ -488,7 +508,7 @@ describe("beta runtime integration edges without listeners", () => {
           release = resolve;
         })
     );
-    const { getReadiness } = await import("./readiness");
+    const { getReadiness } = await loadReadiness();
     vi.useFakeTimers();
     const pending = getReadiness();
     await vi.advanceTimersByTimeAsync(5001);

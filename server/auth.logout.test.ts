@@ -6,6 +6,7 @@ vi.mock("./db", async importOriginal => ({
 import { appRouter } from "./routers";
 import { revokeAllSessions } from "./db";
 import { COOKIE_NAME } from "../shared/const";
+import { OWNER_COOKIE } from "./beta";
 import type { TrpcContext } from "./_core/context";
 function createAuthContext() {
   const clearedCookies: { name: string; options: Record<string, unknown> }[] =
@@ -40,7 +41,12 @@ describe("auth.logout", () => {
       success: true,
     });
     expect(revokeAllSessions).toHaveBeenCalledWith(1);
-    expect(clearedCookies).toHaveLength(1);
+    expect(clearedCookies).toHaveLength(2);
+    expect(clearedCookies[1]).toMatchObject({
+      name: OWNER_COOKIE,
+      options: { secure: true, sameSite: "none", httpOnly: true, path: "/" },
+    });
+    expect(clearedCookies[1].options).not.toHaveProperty("maxAge");
     expect(clearedCookies[0]).toMatchObject({
       name: COOKIE_NAME,
       options: {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expression,
   tagged,
@@ -21,7 +21,17 @@ vi.mock("drizzle-orm", () => ({
 }));
 vi.mock("drizzle-orm/mysql2", () => ({ drizzle: vi.fn(() => makeNoteDb()) }));
 vi.mock("mysql2/promise", () => ({ createPool: vi.fn(() => ({})) }));
-import * as db from "./db";
+import { loadIntegratedSource } from "./tests-integration-fix-runtime.mjs";
+import { createPool as mockedCreatePool } from "mysql2/promise";
+import { drizzle as mockedDrizzle } from "drizzle-orm/mysql2";
+import * as mockedSchema from "../drizzle/schema";
+// Only the isolated process has a synthetic DSN; host configuration stays empty.
+const db: typeof import("./db") = loadIntegratedSource("./db.ts", {
+  ...mockedSchema,
+  ...Object.fromEntries(["eq", "and", "or", "gte", "gt", "isNull"].map(op => [op, (...args: unknown[]) => expression(op, ...args)])),
+  desc: (column: unknown) => column, sql: tagged, ENV: {},
+  drizzle: mockedDrizzle, createPool: mockedCreatePool,
+}, { DATABASE_URL: "mysql://mock-only.invalid/test" });
 
 // Extend the existing in-memory test seam with the note unique-key upsert.
 // Its transaction queue simulates serialization; it cannot validate MySQL locks.
@@ -70,7 +80,7 @@ const upserts = () => state.operations.filter(op => op.kind === "upsert");
 
 beforeEach(() => {
   reset();
-  vi.stubEnv("DATABASE_URL", "mysql://mock-only.invalid/test");
+  expect(process.env.DATABASE_URL).toBe("");
   state.rows.users.push(
     { id: 1, email: "one@example.invalid" },
     { id: 2, email: "two@example.invalid" },
@@ -221,3 +231,5 @@ describe("research notes optimistic concurrency (mocked database)", () => {
     );
   });
 });
+
+afterEach(() => { expect(process.env.DATABASE_URL).toBe(""); vi.unstubAllEnvs(); });

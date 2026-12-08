@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 
 export default function FeedbackReviewPanel({
@@ -10,6 +10,9 @@ export default function FeedbackReviewPanel({
   const appeal = trpc.feedback.appeal.useMutation();
   const [selected, setSelected] = useState<number | null>(null);
   const [reason, setReason] = useState("");
+  const reasons = useRef<Record<number, string>>({});
+  const inFlight = useRef(false);
+  const [failure, setFailure] = useState("");
   return (
     <section className="sky-card pad" style={{ marginTop: 16 }}>
       <div className="sky-eyebrow">Your peer responses</div>
@@ -18,6 +21,7 @@ export default function FeedbackReviewPanel({
         Pending feedback earns no coins. Approved constructive feedback earns 3
         coins once. A human reviewer can reconsider a rejection.
       </p>
+      {failure && <p role="alert">{failure}</p>}
       {query.isLoading && <p role="status">Loading your feedback…</p>}
       {query.isError && (
         <p role="alert">
@@ -55,7 +59,7 @@ export default function FeedbackReviewPanel({
               className="sky-quiet-btn"
               onClick={() => {
                 setSelected(item.id);
-                setReason("");
+                setReason(reasons.current[item.id] || "");
               }}
             >
               Request human reconsideration
@@ -71,29 +75,52 @@ export default function FeedbackReviewPanel({
                 className="sky-textarea"
                 maxLength={1000}
                 value={reason}
-                onChange={event => setReason(event.target.value)}
+                onChange={event => {
+                  reasons.current[item.id] = event.target.value;
+                  setReason(event.target.value);
+                }}
               />
               <button
                 className="sky-primary-btn"
                 disabled={appeal.isPending || reason.trim().length < 10}
-                onClick={() =>
+                onClick={() => {
+                  if (
+                    inFlight.current ||
+                    appeal.isPending ||
+                    reason.trim().length < 10
+                  )
+                    return;
+                  inFlight.current = true;
+                  setFailure("");
+                  const submittedReason = reason;
                   appeal.mutate(
                     { id: item.id, reason },
                     {
                       onSuccess: () => {
-                        setSelected(null);
+                        inFlight.current = false;
+                        setSelected(current =>
+                          current === item.id &&
+                          reasons.current[item.id] === submittedReason
+                            ? null
+                            : current
+                        );
                         void query.refetch();
                         showToast(
                           "Appeal saved for the owner review queue. No additional coins have been awarded."
                         );
                       },
-                      onError: () =>
+                      onError: () => {
+                        inFlight.current = false;
+                        setFailure(
+                          "Appeal could not be saved. Keep your explanation and retry."
+                        );
                         showToast(
                           "Appeal could not be saved. Keep your explanation and retry."
-                        ),
+                        );
+                      },
                     }
-                  )
-                }
+                  );
+                }}
               >
                 {appeal.isPending ? "Saving…" : "Send appeal"}
               </button>

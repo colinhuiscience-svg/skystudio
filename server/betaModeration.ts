@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { articles, betaFeedback, users } from "../drizzle/schema";
 import { getDb, notifyLockedUser } from "./db";
 
@@ -69,11 +69,21 @@ export async function triageBetaBlocker(
 ) {
   const db = await getDb();
   if (!db) throw new Error("DATABASE_UNAVAILABLE");
-  const result = await db
-    .update(betaFeedback)
-    .set({ status })
-    .where(
-      and(eq(betaFeedback.id, id), sql`${betaFeedback.status} <> 'closed'`)
-    );
-  return { changed: Number(result[0].affectedRows) > 0 };
+  return db.transaction(async tx => {
+    const current = (await tx
+      .select({ status: betaFeedback.status })
+      .from(betaFeedback)
+      .where(eq(betaFeedback.id, id))
+      .limit(1)
+      .for("update"))[0];
+    if (!current) return { changed: false, status: null, found: false };
+    if (current.status === "closed" || current.status === status)
+      return { changed: false, status: current.status, found: true };
+    const result = await tx
+      .update(betaFeedback)
+      .set({ status })
+      .where(and(eq(betaFeedback.id, id), eq(betaFeedback.status, current.status)));
+    const changed = Number(result[0].affectedRows) > 0;
+    return { changed, status: changed ? status : current.status, found: true };
+  });
 }

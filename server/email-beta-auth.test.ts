@@ -207,16 +207,19 @@ describe("new email accounts always require real verification", () => {
       "ACCOUNT_CREATE_FAILED"
     );
   });
-  it("maps the unique-email race to a safe duplicate-account error", async () => {
+  it("acknowledges the unique-email race generically without creating extra tokens", async () => {
     mocks.createEmailUserWithInvite.mockRejectedValueOnce(
       Object.assign(
         new Error("SQL duplicate contained private credential material"),
         { code: "ER_DUP_ENTRY" }
       )
     );
-    await expect(signupWithEmail(req(), signup())).rejects.toThrow(
-      "EMAIL_ALREADY_REGISTERED"
-    );
+    await expect(signupWithEmail(req(), signup())).resolves.toEqual({
+      email: "student@example.test", beta: false, verificationRequired: true, emailSent: true,
+    });
+    expect(mocks.createEmailVerificationToken).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.redeemBetaCode).not.toHaveBeenCalled();
   });
   it("bounds a stuck verification request and leaves the account pending", async () => {
     vi.useRealTimers();
@@ -237,9 +240,12 @@ describe("new email accounts always require real verification", () => {
   });
   it("preserves existing verified accounts rather than rewriting them", async () => {
     mocks.getUserByEmail.mockResolvedValue(account);
-    await expect(signupWithEmail(req(), signup())).rejects.toThrow(
-      "EMAIL_ALREADY_REGISTERED"
-    );
+    await expect(signupWithEmail(req(), signup())).resolves.toEqual({
+      email: "student@example.test", beta: false, verificationRequired: true, emailSent: true,
+    });
+    expect(mocks.createEmailVerificationToken).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.redeemBetaCode).not.toHaveBeenCalled();
     expect(mocks.markEmailVerifiedWithoutToken).not.toHaveBeenCalled();
     expect(mocks.createEmailUserWithInvite).not.toHaveBeenCalled();
   });
@@ -316,11 +322,16 @@ describe("login and recovery protections", () => {
                 email: normalizedVariant,
                 password: "valid password",
               });
-        await expect(pending).rejects.toThrow(
-          operation === "signup"
-            ? "EMAIL_ALREADY_REGISTERED"
-            : "INVALID_CREDENTIALS"
-        );
+        if (operation === "signup") {
+          await expect(pending).resolves.toMatchObject({
+            beta: false, verificationRequired: true, emailSent: true,
+          });
+          expect(mocks.createEmailUserWithInvite).not.toHaveBeenCalled();
+          expect(mocks.createEmailVerificationToken).not.toHaveBeenCalled();
+          expect(mocks.redeemBetaCode).not.toHaveBeenCalled();
+        } else {
+          await expect(pending).rejects.toThrow("INVALID_CREDENTIALS");
+        }
       }
       const pending =
         operation === "signup"
@@ -348,11 +359,16 @@ describe("login and recovery protections", () => {
                 email,
                 password: "valid password",
               });
-        await expect(pending).rejects.toThrow(
-          operation === "signup"
-            ? "EMAIL_ALREADY_REGISTERED"
-            : "INVALID_CREDENTIALS"
-        );
+        if (operation === "signup") {
+          await expect(pending).resolves.toMatchObject({
+            beta: false, verificationRequired: true, emailSent: true,
+          });
+          expect(mocks.createEmailUserWithInvite).not.toHaveBeenCalled();
+          expect(mocks.createEmailVerificationToken).not.toHaveBeenCalled();
+          expect(mocks.redeemBetaCode).not.toHaveBeenCalled();
+        } else {
+          await expect(pending).rejects.toThrow("INVALID_CREDENTIALS");
+        }
       }
       const pending =
         operation === "signup"

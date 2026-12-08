@@ -57,6 +57,9 @@ vi.mock("react", async importOriginal => {
   };
 });
 
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ cancelQueries: vi.fn(async () => undefined), removeQueries: vi.fn() }) }));
+vi.mock("@trpc/react-query", () => ({ getQueryKey: () => [["owner"]] }));
+
 vi.mock("@/lib/trpc", () => {
   const feedback = {
     feedback: {
@@ -114,6 +117,11 @@ vi.mock("@/lib/trpc", () => {
             ),
         },
         unlock: { useMutation: () => mutation("unlock") },
+        lock: { useMutation: () => mutation("lock") },
+        reportsPage: { useQuery: (input: any, options: any) => query("reportsPage", { items: fixtures.empty || input.status === "closed" ? [] : [
+          { id: 6, reporterId: 2, targetType: "feedback_appeal", targetId: 12, reason: "feedback_appeal", details: "Please reconsider the specific control-group suggestion.", evidence: null, status: "open", reviewerNote: null, createdAt: new Date("2026-12-01T09:00:00Z") },
+          { id: 7, reporterId: 5, targetType: "article", targetId: 40, reason: "Attribution concern", details: "Reported article details", evidence: "Evidence supplied by student", status: "reviewing", reviewerNote: "Initial recorded review note", createdAt: new Date("2026-12-01T09:00:00Z") },
+        ], nextOffset: null }, options) },
         analytics: {
           useQuery: (_input: unknown, options: { enabled?: boolean }) =>
             query(
@@ -551,7 +559,7 @@ describe("owner item action contracts with mocked RPCs", () => {
       expect(fixtures.payloads).toEqual([
         {
           name: "reviewFocus",
-          input: { userId: 2, approved: status === "approved", reason },
+          input: { userId: 2, approved: status === "approved", reason, expectedFocus: "Atmospheric physics", expectedStatus: "Provider unavailable; manual validation required" },
         },
       ]);
       expectRefresh();

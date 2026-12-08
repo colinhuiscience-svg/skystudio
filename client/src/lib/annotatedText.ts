@@ -19,6 +19,10 @@ type QuoteGroup = {
   selected: boolean;
 };
 
+// Lowercasing a whole Greek word gives final sigma (ς), whereas a quote
+// containing just its uppercase Σ gives σ. Fold both forms identically.
+const foldCase = (value: string) => value.toLowerCase().replace(/ς/g, "σ");
+
 // Paint each source UTF-16 position at most once for this property. The
 // successor pointers let later, lower-priority ranges skip already-painted
 // positions. A nonzero value may also represent an uncolored highlight: it
@@ -70,7 +74,7 @@ export function markedSegments(
   const groups: QuoteGroup[] = [];
   const groupByQuote = new Map<string, number>();
   const groupFor = (quote: string): QuoteGroup | undefined => {
-    const foldedQuote = quote.trim().toLowerCase();
+    const foldedQuote = foldCase(quote.trim());
     if (!foldedQuote) return undefined;
     let index = groupByQuote.get(foldedQuote);
     if (index === undefined) {
@@ -103,7 +107,7 @@ export function markedSegments(
     return [{ text, color: undefined, underline: false, selected: false }];
   }
 
-  const foldedText = text.toLowerCase();
+  const foldedText = foldCase(text);
   // ECMAScript's locale-independent Unicode lowercase may expand a code point
   // (e.g. İ -> i + combining dot). Record only complete source-code-point
   // boundaries. A match cannot split a surrogate pair or an expansion.
@@ -114,7 +118,7 @@ export function markedSegments(
   let foldedPosition = 0;
   for (const codePoint of text) {
     originalPosition += codePoint.length;
-    foldedPosition += codePoint.toLowerCase().length;
+    foldedPosition += foldCase(codePoint).length;
     sourceOffset[foldedPosition] = originalPosition;
   }
 

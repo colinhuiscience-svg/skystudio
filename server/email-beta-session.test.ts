@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
+  getDb: vi.fn(),
   getUserByOpenId: vi.fn(),
   upsertUser: vi.fn(),
   touchEmailLogin: vi.fn(),
@@ -32,6 +33,7 @@ const req = {
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+  mocks.getDb.mockResolvedValue({ mockedAvailable: true });
   mocks.getUserByOpenId.mockResolvedValue(user);
   mocks.getPhase.mockResolvedValue("beta");
   vi.spyOn(sdk, "verifySession").mockResolvedValue({
@@ -42,6 +44,12 @@ beforeEach(() => {
   });
 });
 describe("email-only admission through shared SDK sessions", () => {
+  it("keeps unavailable storage distinct from unknown or revoked identity", async () => {
+    mocks.getDb.mockResolvedValue(null);
+    await expect(sdk.authenticateRequest(req)).rejects.toThrow("AUTH_STORE_UNAVAILABLE");
+    expect(mocks.getUserByOpenId).not.toHaveBeenCalled();
+    expect(mocks.upsertUser).not.toHaveBeenCalled();
+  });
   it.each([
     { passwordHash: null },
     { emailVerifiedAt: null },

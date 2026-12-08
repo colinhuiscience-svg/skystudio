@@ -23,10 +23,11 @@ export function authErrorMessage(message: string) {
     message.includes("TOO_MANY_REQUESTS")
   )
     return "Too many attempts. Wait a little before trying again.";
-  if (message.includes("EMAIL_ALREADY_REGISTERED"))
-    return "That email already has a SKY Studio account. Try signing in instead.";
-  if (message.includes("EMAIL_PENDING_VERIFICATION"))
-    return "That account is waiting for email verification. Check your inbox or resend the link below.";
+  if (
+    message.includes("EMAIL_ALREADY_REGISTERED") ||
+    message.includes("EMAIL_PENDING_VERIFICATION")
+  )
+    return "Check your inbox or resend verification below. If you already have a SKY Studio account, sign in or reset your password.";
   if (message.includes("EMAIL_NOT_VERIFIED"))
     return "Verify your email before signing in. Check your inbox or resend the SKY Studio link below.";
   if (message.includes("INVALID_CREDENTIALS"))
@@ -110,11 +111,11 @@ export function signupVerificationMessage(result: {
   beta?: boolean;
 }) {
   const access = result.beta
-    ? " Your beta account keeps free Supernova access during beta after verification; the account remains after beta."
+    ? " If a beta account was created, it keeps free Supernova access during beta after verification; the account remains after beta."
     : "";
   return result.emailSent === true
-    ? `Account created. Verify your email using the inbox link before signing in.${access}`
-    : `Account created, pending email verification. We could not send the link. Try Resend verification email below when delivery is available; do not create a second account.${access}`;
+    ? `Check your inbox for a SKY verification link. If you already have an account, sign in or reset your password. You can also use Resend verification email below.${access}`
+    : `A newly created account remains pending email verification if the link could not be issued or sent. Check your inbox or try Resend verification email below when delivery is available; do not create a second account.${access}`;
 }
 
 export function withoutResetToken(href: string) {
@@ -183,7 +184,9 @@ export default function Auth() {
   const isResetPassword = mode === "reset" && Boolean(resetToken);
   const showPassword = mode !== "reset" || isResetPassword;
   const showConfirmPassword = mode === "signup" || isResetPassword;
-  const showResend = mode !== "reset" && Boolean(pendingVerification);
+  // Recovery is available without a password or a second signup. Eligibility is
+  // intentionally not inferred by the anonymous resend acknowledgement.
+  const showResend = mode === "login";
   const persistEmail = () => {
     try {
       if (rememberMe) localStorage.setItem(REMEMBERED_EMAIL_KEY, email.trim());
@@ -212,10 +215,7 @@ export default function Auth() {
     );
   };
   const showError = (message: string) => {
-    if (
-      message.includes("EMAIL_PENDING_VERIFICATION") ||
-      message.includes("EMAIL_NOT_VERIFIED")
-    )
+    if (message.includes("EMAIL_NOT_VERIFIED"))
       setPendingVerification(email.trim());
     if (message.includes("INVALID_CREDENTIALS"))
       setFieldErrors({ password: "The email or password is not correct." });
@@ -772,9 +772,12 @@ export default function Auth() {
           {showResend && (
             <div>
               <p className="sky-field-note">
-                Verification pending for {pendingVerification}. Check your inbox
-                and spam folder. Your account is not ready to sign in until you
-                verify.
+                {pendingVerification
+                  ? `Check the inbox and spam folder for ${pendingVerification}. `
+                  : "Need a fresh verification link? Enter your email above. "}
+                If an account is waiting for verification, it cannot sign in
+                until verified. Resending does not require your password or a
+                new account.
               </p>
               <button
                 className="sky-resend-link"

@@ -5,7 +5,7 @@ import express, {
   type ErrorRequestHandler,
 } from "express";
 import { createServer } from "http";
-import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import { nodeHTTPRequestHandler } from "@trpc/server/adapters/node-http";
 import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
@@ -16,11 +16,13 @@ import { serveStatic, setupVite } from "./vite";
 import { handleStripeWebhook } from "../stripe";
 
 export const API_BODY_LIMIT_BYTES = 1024 * 1024;
+export const API_MAX_BATCH_ITEMS = 10;
+export const API_MAX_INFLIGHT_ITEMS = 60;
 export const runtimeSecurityHeaders: RequestHandler = (req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   // Do not add X-Frame-Options or frame-ancestors: Preview embeds cross-site.
-  if (req.originalUrl === "/api" || req.originalUrl?.startsWith("/api/"))
+  if (/^\/api(?:\/|\?|$)/i.test(req.originalUrl || ""))
     res.setHeader("Cache-Control", "no-store");
   next();
 };
@@ -29,7 +31,7 @@ export const csrfProtection: RequestHandler = (req, res, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
   // Stripe is cookie-independent and must pass the existing raw-body signature check.
   const path = (req.originalUrl || "").split("?", 1)[0];
-  if (path === "/api/stripe/webhook") return next();
+  if (/^\/api\/stripe\/webhook\/?$/i.test(path)) return next();
   // Check a supplied Origin even before a session exists (including login CSRF).
   const origin = req.headers.origin;
   if (typeof origin === "string") {
@@ -78,6 +80,18 @@ type RateLimitOptions = {
   windowMs?: number;
   maxKeys?: number;
 };
+function procedureWeight(req: Parameters<RequestHandler>[0]): number {
+  const pathname = (req.originalUrl || req.url || "").split("?", 1)[0];
+  const match = /^\/api\/trpc(?:\/(.*))?$/i.exec(pathname);
+  if (!match) return 1;
+  try {
+    // Count encoded delimiters too: the adapter decodes its path before split.
+    return Math.max(1, decodeURIComponent(match[1] || "").split(",").length);
+  } catch {
+    return API_MAX_BATCH_ITEMS + 1; // malformed path never reaches the adapter
+  }
+}
+
 function boundedOption(
   value: number | undefined,
   fallback: number,
@@ -97,6 +111,11 @@ export function createApiRateLimiter(
   let nextSweep = 0;
   return (req, res, next) => {
     const now = Date.now();
+    const weight = procedureWeight(req);
+    if (weight > API_MAX_BATCH_ITEMS) {
+      res.status(429).json({ error: "BATCH_LIMIT_EXCEEDED", maxItems: API_MAX_BATCH_ITEMS });
+      return;
+    }
     if (now >= nextSweep) {
       for (const [key, entry] of windows)
         if (entry.resetAt <= now) windows.delete(key);
@@ -104,7 +123,7 @@ export function createApiRateLimiter(
     }
     // The bucket is canonical, not req.path/procedure/query text supplied by a
     // caller. Do not trust forwarded IP headers without a separately audited proxy.
-    const ip = req.ip || req.socket?.remoteAddress || "unknown";
+    const ip = req.socket?.remoteAddress || req.ip || "unknown";
     const key = `${ip.slice(0, 128)}:api`;
     const existing = windows.get(key);
     const current = existing && existing.resetAt > now ? existing : undefined;
@@ -113,6 +132,10 @@ export function createApiRateLimiter(
       res.setHeader("Retry-After", String(retryAfterSeconds));
       res.status(429).json({ error: "RATE_LIMITED", retryAfterSeconds });
     };
+    if (weight > maxRequests) {
+      reject(current?.resetAt ?? now + windowMs);
+      return;
+    }
     if (!current) {
       if (!existing && windows.size >= maxKeys) {
         // Reject overflow rather than evict a live bucket and reset its budget.
@@ -122,17 +145,62 @@ export function createApiRateLimiter(
         reject(earliest);
         return;
       }
-      windows.set(key, { count: 1, resetAt: now + windowMs });
+      windows.set(key, { count: weight, resetAt: now + windowMs });
     } else {
-      if (current.count >= maxRequests) {
+      if (current.count + weight > maxRequests) {
         reject(current.resetAt);
         return;
       }
-      current.count++;
+      current.count += weight;
     }
     next();
   };
 }
+
+export function createTrpcAdmission(
+  handler: (...args: Parameters<RequestHandler>) => Promise<void>,
+  options: { maxInflight?: number } = {}
+): RequestHandler {
+  const maxInflight = boundedOption(options.maxInflight, API_MAX_INFLIGHT_ITEMS, 1000);
+  let inflight = 0;
+  return (req, res, next) => {
+    const weight = procedureWeight(req);
+    if (weight > API_MAX_BATCH_ITEMS) {
+      res.status(429).json({ error: "BATCH_LIMIT_EXCEEDED", maxItems: API_MAX_BATCH_ITEMS });
+      return;
+    }
+    if (inflight + weight > maxInflight) {
+      res.setHeader("Retry-After", "1");
+      res.status(503).json({ error: "API_BUSY", retryAfterSeconds: 1 });
+      return;
+    }
+    inflight += weight;
+    // The real adapter promise spans context + all procedure execution. Do not
+    // release on socket close: disconnected callers may still have DB work live.
+    try {
+      void Promise.resolve(handler(req, res, next)).then(
+        () => { inflight -= weight; },
+        error => { inflight -= weight; next(error); }
+      );
+    } catch (error) {
+      inflight -= weight;
+      next(error);
+    }
+  };
+}
+
+export const normalizeRequestMediaType: RequestHandler = (req, _res, next) => {
+  const contentType = req.headers["content-type"];
+  if (typeof contentType === "string") {
+    const separator = contentType.indexOf(";");
+    const token = separator < 0 ? contentType : contentType.slice(0, separator);
+    // MIME type/subtype is case-insensitive; parameter values may not be.
+    req.headers["content-type"] = token.trim().toLowerCase() +
+      (separator < 0 ? "" : contentType.slice(separator));
+  }
+  next();
+};
+
 export function runtimeBodyParsers(app: Express) {
   // Article bodies are bounded at 500,000 characters by the API. The 1 MiB
   // transport cap includes JSON overhead; oversized UTF-8 requests fail explicitly.
@@ -163,6 +231,10 @@ export const runtimeErrorHandler: ErrorRequestHandler = (
     res.status(400).json({ error: "INVALID_REQUEST_BODY" });
     return;
   }
+  if (["charset.unsupported", "encoding.unsupported"].includes(error?.type) || error?.status === 415) {
+    res.status(415).json({ error: "UNSUPPORTED_REQUEST_ENCODING" });
+    return;
+  }
   res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
 };
 
@@ -170,7 +242,7 @@ export function createRuntimeApp() {
   const app = express();
   app.disable("x-powered-by");
   app.use(runtimeSecurityHeaders);
-  app.use("/api", trustedCors, createApiRateLimiter(), csrfProtection);
+  app.use("/api", trustedCors, createApiRateLimiter(), csrfProtection, normalizeRequestMediaType);
   app.post(
     "/api/stripe/webhook",
     express.raw({ type: "application/json", limit: API_BODY_LIMIT_BYTES }),
@@ -201,8 +273,14 @@ export function createRuntimeApp() {
   registerOAuthRoutes(app);
   app.use(
     "/api/trpc",
-    createExpressMiddleware({ router: appRouter, createContext })
+    // Express' convenience middleware returns void, not the underlying work
+    // promise. Call the supported Node HTTP adapter directly to retain lifetime.
+    createTrpcAdmission((req, res) => nodeHTTPRequestHandler({
+      req, res, path: req.path.slice(1), router: appRouter, createContext,
+    }))
   );
+  // Must precede Vite/static SPA fallthrough, including case-variant API paths.
+  app.use("/api", (_req, res) => { res.status(404).json({ error: "API_NOT_FOUND" }); });
   app.use(runtimeErrorHandler);
   return app;
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expression,
   tagged,
@@ -36,7 +36,21 @@ vi.mock("drizzle-orm/mysql2", () => ({
   drizzle: vi.fn(() => makeAnnotationDb()),
 }));
 vi.mock("mysql2/promise", () => ({ createPool: vi.fn(() => ({})) }));
-import * as db from "./db";
+import { loadIntegratedSource } from "./tests-integration-fix-runtime.mjs";
+import { createPool as mockedCreatePool } from "mysql2/promise";
+import { drizzle as mockedDrizzle } from "drizzle-orm/mysql2";
+import * as mockedSchema from "../drizzle/schema";
+// Only the VM process has a synthetic DSN; real getDb and transaction bodies
+// run unchanged against the mocked driver. The host environment stays empty.
+const db: typeof import("./db") = loadIntegratedSource("./db.ts", {
+  ...mockedSchema,
+  ...Object.fromEntries(["eq", "and", "or", "gte", "gt", "isNull"].map(op => [op, (...args: unknown[]) => expression(op, ...args)])),
+  inArray: (column: unknown, values: unknown[]) => expression("or", ...values.map(value => expression("eq", column, value))),
+  notInArray: () => { throw new Error("UNEXPECTED_NOT_IN_ARRAY_PREDICATE"); },
+  like: () => { throw new Error("UNEXPECTED_LIKE_PREDICATE"); },
+  desc: (column: unknown) => expression("desc", column),
+  sql: tagged, ENV: {}, drizzle: mockedDrizzle, createPool: mockedCreatePool,
+}, { DATABASE_URL: "mysql://mock-only.invalid/test" });
 
 // The shared fake serializes transactions and rolls back rows; it is not a
 // substitute for an integration test against actual MySQL locking semantics.
@@ -317,7 +331,7 @@ const annotationById = (userId: number, paperId: number, id: number) =>
 beforeEach(() => {
   reset();
   state.rows.paperAnnotationOperations = [];
-  vi.stubEnv("DATABASE_URL", "mysql://mock-only.invalid/test");
+  expect(process.env.DATABASE_URL).toBe("");
   nextAnnotationId = 1;
   selectTrace = [];
   virtualLedger = [];
@@ -1264,3 +1278,5 @@ describe("ledger readiness (mock database only)", () => {
     ).rejects.toThrow("Database is not available");
   });
 });
+
+afterEach(() => { expect(process.env.DATABASE_URL).toBe(""); vi.unstubAllEnvs(); });

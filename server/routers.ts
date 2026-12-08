@@ -30,12 +30,76 @@ import {
   redeemBetaCode,
   setPhase,
   signOwnerSession,
+  clearOwnerSession,
 } from "./beta";
 import { SKY_LIMITS } from "@shared/validation";
 import type { Request } from "express";
 import { setArticleVisibility, triageBetaBlocker } from "./betaModeration";
+import { isTrustedOrigin } from "./trustedOrigins";
 
 const positiveId = z.number().int().positive();
+const pageInput = z.object({
+  limit: z.number().int().min(1).max(100).default(30),
+  offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 100).default(0),
+});
+function page<T>(items: T[], limit: number, offset: number) {
+  return {
+    items: items.slice(0, limit),
+    nextOffset: items.length > limit ? offset + limit : null,
+  };
+}
+function paymentOrigin(origin: string) {
+  if (!isTrustedOrigin(origin))
+    throw new TRPCError({ code: "BAD_REQUEST", message: "PAYMENT_ORIGIN_INVALID" });
+  // Never use Host or forwarded-host headers for a payment destination.
+  return new URL(origin).origin;
+}
+function billingFailure(error: unknown): TRPCError {
+  const denial = authorizationError(error);
+  if (denial) return denial;
+  const message = error instanceof Error ? error.message : "";
+  if (["SUBSCRIPTION_MANAGEMENT_REQUIRED", "BILLING_ATTEMPT_TERMINAL", "BILLING_RECONCILIATION_REQUIRED", "STRIPE_CUSTOMER_NOT_READY"].includes(message))
+    return new TRPCError({ code: "PRECONDITION_FAILED", message });
+  if (["BILLING_CHECKOUT_IN_PROGRESS", "BILLING_ATTEMPT_CONFLICT", "BILLING_PURCHASE_CONFLICT"].includes(message))
+    return new TRPCError({ code: "CONFLICT", message });
+  if (["BILLING_INPUT_INVALID", "BILLING_ORIGIN_INVALID"].includes(message))
+    return new TRPCError({ code: "BAD_REQUEST", message });
+  if (["BILLING_CHECKOUT_FAILED", "BILLING_PORTAL_FAILED"].includes(message))
+    return new TRPCError({ code: "INTERNAL_SERVER_ERROR", message });
+  // Connection/driver failures are operational, never sign-out or raw text.
+  return new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "BILLING_UNAVAILABLE" });
+}
+const paperUrl = z.string().trim().max(2048).url();
+type InferenceMessage = { role: "user" | "assistant"; content: string };
+// Keep the mandatory selection/question intact. Optional paper metadata shares
+// the remaining private 16,000-character budget, before a credit is reserved.
+function tutorPrompt(
+  paper: { title: string; authors: string; abstract?: string | null },
+  quote: string,
+  question: string
+) {
+  const mandatory = `Selected passage: ${quote}\n\nTutor question: ${question}`;
+  const labels = "Paper: \nAuthors: \nAbstract: \n";
+  let remaining = 16000 - mandatory.length - labels.length;
+  if (remaining < 0)
+    throw new TRPCError({ code: "BAD_REQUEST", message: "TUTOR_CONTEXT_TOO_LARGE" });
+  const take = (text: string, cap: number) => {
+    let value = text.slice(0, Math.min(cap, remaining));
+    // Do not split a surrogate pair when trimming optional Unicode metadata.
+    if (/[\uD800-\uDBFF]$/.test(value)) value = value.slice(0, -1);
+    remaining -= value.length;
+    return value;
+  };
+  const title = take(paper.title, 500);
+  const authors = take(paper.authors, 2000);
+  const abstract = take(paper.abstract || "Not available", 10000);
+  const prompt = `Paper: ${title}\nAuthors: ${authors}\nAbstract: ${abstract}\n${mandatory}`;
+  // 16,000 UTF-16 units use at most 48,000 UTF-8 bytes, leaving room for the
+  // actual Concierge system instruction within its 64 KiB message budget.
+  if (prompt.length > 16000 || Buffer.byteLength(prompt, "utf8") > 48000)
+    throw new TRPCError({ code: "BAD_REQUEST", message: "TUTOR_CONTEXT_TOO_LARGE" });
+  return prompt;
+}
 const passwordInput = z
   .string()
   .min(8)
@@ -46,6 +110,7 @@ const passwordInput = z
 const draftInput = z.object({
   id: positiveId.optional(),
   clientDraftId: z.string().uuid().optional(),
+  expectedRevisionId: positiveId.nullable().optional(),
   title: z.string().max(SKY_LIMITS.articleTitle).default(""),
   abstract: z.string().max(SKY_LIMITS.articleAbstract).optional(),
   body: z.string().max(100000).default(""),
@@ -94,6 +159,7 @@ const authorizationCodes = new Set([
   "PAPER_NOT_FOUND",
   "TEAM_ACCESS_DENIED",
   "TEAM_AI_CONSENT_REQUIRED",
+  "TEAM_TWO_MEMBERS_REQUIRED",
   "TEAM_CONCIERGE_CREDITS_REQUIRED",
   "NO_CONTACT_RESTRICTED",
 ]);
@@ -171,21 +237,27 @@ async function refundAiFailure(
   error: unknown
 ) {
   const denial = authorizationError(error);
+  let outcome: "returned" | "not_returned" | "unknown" = "unknown";
   try {
-    await db.refundAiCredit(userId, context);
+    outcome = (await db.refundAiCredit(userId, context)) === true
+      ? "returned"
+      : "not_returned";
   } catch {
-    // A retired/changed-period account may safely decline the refund. If the
-    // lookup itself fails, do not hide the original access denial or retry a
-    // context-free refund that could recreate credit in a different allowance.
-    throw (
-      denial ??
-      new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "AI_CREDIT_REFUND_UNAVAILABLE",
-      })
-    );
+    // Do not retry a context-free refund or conceal an authorization denial.
+    // A failed lookup provides no evidence that the reservation was returned.
   }
   if (denial) throw denial;
+  return outcome;
+}
+function conciergeFailure(outcome: "returned" | "not_returned" | "unknown") {
+  return new TRPCError({
+    code: "INTERNAL_SERVER_ERROR",
+    message: outcome === "returned"
+      ? "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURNED"
+      : outcome === "not_returned"
+        ? "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_NOT_RETURNED"
+        : "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURN_UNKNOWN",
+  });
 }
 
 export const appRouter = router({
@@ -240,6 +312,7 @@ export const appRouter = router({
         ...getSessionCookieOptions(ctx.req),
         maxAge: -1,
       });
+      clearOwnerSession(ctx.res, ctx.req);
       return { success: true } as const;
     }),
   }),
@@ -247,6 +320,29 @@ export const appRouter = router({
     list: publicProcedure.query(({ ctx }) =>
       db.listPublishedArticles(ctx.user?.id)
     ),
+    listPage: publicProcedure
+      .input(pageInput.extend({
+        search: z.string().trim().max(240).optional(),
+        focus: z.string().max(SKY_LIMITS.articleFocus).nullable().optional(),
+        sort: z.enum(["newest", "discussed"]).default("newest"),
+      }))
+      .query(async ({ ctx, input }) => page(
+        await db.listPublishedArticles(ctx.user?.id, { ...input, limit: input.limit + 1 }),
+        input.limit,
+        input.offset
+      )),
+    publishedPage: protectedProcedure
+      .input(pageInput)
+      .query(async ({ ctx, input }) => page(
+        await db.listUserPublishedArticles(ctx.user.id, { ...input, limit: input.limit + 1 }),
+        input.limit,
+        input.offset
+      )),
+    feedbackPage: publicProcedure
+      .input(pageInput.extend({ articleId: positiveId }))
+      .query(({ ctx, input }) => db.listArticleFeedbackPage(
+        ctx.user?.id, input.articleId, { limit: input.limit, offset: input.offset }
+      )),
     byId: publicProcedure
       .input(z.object({ id: positiveId }))
       .query(({ ctx, input }) => db.getArticleById(input.id, ctx.user?.id)),
@@ -269,7 +365,14 @@ export const appRouter = router({
     saveDraft: protectedProcedure
       .input(draftInput)
       .mutation(async ({ ctx, input }) => {
-        const id = await db.saveDraft(ctx.user.id, input);
+        let id;
+        try {
+          id = await db.saveDraft(ctx.user.id, input);
+        } catch (error) {
+          if (error instanceof Error && error.message === "DRAFT_CONFLICT")
+            throw new TRPCError({ code: "CONFLICT", message: "DRAFT_CONFLICT" });
+          throw error;
+        }
         await event(ctx.user.id, "draft_saved");
         return id;
       }),
@@ -278,7 +381,26 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         if (!input.id && !input.clientDraftId)
           throw new Error("DRAFT_SAVE_REQUIRED");
-        const result = await db.publishArticle(ctx.user.id, input);
+        // An acknowledgement of an owned, already-published article remains
+        // valid if its author subsequently changes their profile focus. The DB
+        // must also enforce this prerequisite under its user/publication lock.
+        const published = input.id
+          ? await db.getArticleById(input.id, ctx.user.id)
+          : undefined;
+        if (input.id && !(published?.authorId === ctx.user.id && published.status === "published")) {
+          const user = await db.getUserById(ctx.user.id);
+          const focus = user?.focus?.trim();
+          if (!focus || focus.length < 2 || focus.toLowerCase() === "unassigned")
+            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "FOCUS_REQUIRED" });
+        }
+        let result;
+        try {
+          result = await db.publishArticle(ctx.user.id, input);
+        } catch (error) {
+          if (error instanceof Error && error.message === "DRAFT_CONFLICT")
+            throw new TRPCError({ code: "CONFLICT", message: "DRAFT_CONFLICT" });
+          throw error;
+        }
         await event(ctx.user.id, "article_published");
         return result;
       }),
@@ -471,6 +593,8 @@ export const appRouter = router({
         amountCents: item.amountCents,
         coinAmount: item.coinAmount,
         status: item.status,
+        refundAmountCents: item.refundAmountCents,
+        refundState: item.refundState,
         createdAt: item.createdAt,
       }))
     ),
@@ -490,7 +614,7 @@ export const appRouter = router({
       .input(z.object({ prompt: z.string().trim().min(1).max(4000) }))
       .mutation(async ({ ctx, input }) => {
         await freshSender(ctx.user);
-        const previous = await db.listConciergeMessages(ctx.user.id);
+        const previous: InferenceMessage[] = await db.listConciergeInferenceHistory(ctx.user.id, 8);
         const credit = await db.consumeAiCredit(ctx.user.id);
         try {
           const reply = await conciergeReply(
@@ -506,10 +630,7 @@ export const appRouter = router({
             resetAt: credit.resetAt,
           };
         } catch (error) {
-          await refundAiFailure(ctx.user.id, credit.refundContext, error);
-          throw new Error(
-            "CONCIERGE_PROVIDER_ERROR:Qwen could not complete the request. Your AI credit was returned; try again later."
-          );
+          throw conciergeFailure(await refundAiFailure(ctx.user.id, credit.refundContext, error));
         }
       }),
   }),
@@ -533,9 +654,9 @@ export const appRouter = router({
           title: z.string().min(1).max(500),
           authors: z.string().max(2000),
           abstract: z.string().max(10000),
-          year: z.number().int().nullable(),
-          url: z.string().url(),
-          pdfUrl: z.string().url().nullable(),
+          year: z.number().int().min(-2147483648).max(2147483647).nullable(),
+          url: paperUrl,
+          pdfUrl: paperUrl.nullable(),
         })
       )
       .mutation(async ({ ctx, input }) => {
@@ -676,11 +797,12 @@ export const appRouter = router({
           return paper;
         };
         const paper = await access();
+        const prompt = tutorPrompt(paper, input.quote, input.question);
         const credit = await db.consumeAiCredit(ctx.user.id);
         try {
           const answer = await conciergeReply(
             [],
-            `Paper: ${paper.title}\nAuthors: ${paper.authors}\nAbstract: ${paper.abstract || "Not available"}\nSelected passage: ${input.quote}\n\nTutor question: ${input.question}`,
+            prompt,
             beforeQwenDispatch(access)
           );
           await access();
@@ -690,10 +812,7 @@ export const appRouter = router({
             resetAt: credit.resetAt,
           };
         } catch (error) {
-          await refundAiFailure(ctx.user.id, credit.refundContext, error);
-          throw new Error(
-            "CONCIERGE_PROVIDER_ERROR:Qwen could not complete the request. Your AI credit was returned."
-          );
+          throw conciergeFailure(await refundAiFailure(ctx.user.id, credit.refundContext, error));
         }
       }),
   }),
@@ -736,6 +855,12 @@ export const appRouter = router({
   }),
   teams: router({
     list: protectedProcedure.query(({ ctx }) => db.listTeams(ctx.user.id)),
+    leave: protectedProcedure
+      .input(z.object({ teamId: positiveId }))
+      .mutation(async ({ ctx, input }) => {
+        await db.leaveTeam(ctx.user.id, input.teamId);
+        return { left: true } as const;
+      }),
     consent: protectedProcedure
       .input(z.object({ teamId: positiveId }))
       .query(({ ctx, input }) =>
@@ -755,22 +880,40 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
+        let reservedBeta: { inviteId: number; premium: boolean; planTier: string; resetAt: number | null; accessUntil: number | null } | null = null;
+        const dateKey = (value: Date | string | null | undefined) =>
+          value == null ? null : new Date(value).getTime();
         const access = async () => {
           const user = await freshSender(ctx.user);
           await db.assertTeamAccess(ctx.user.id, input.teamId, {
             requireConsent: true,
           });
-          if (!user.premium || !["nebula", "supernova"].includes(user.planTier))
+          const status = await db.getTeamConsentStatus(ctx.user.id, input.teamId);
+          if (status.memberCount !== 2 || !status.allConsented)
+            deny("TEAM_AI_CONSENT_REQUIRED");
+          const paid = user.premium && ["nebula", "supernova"].includes(user.planTier);
+          const sameReservedBeta = reservedBeta &&
+            user.betaInviteId === reservedBeta.inviteId &&
+            user.premium === reservedBeta.premium &&
+            user.planTier === reservedBeta.planTier &&
+            dateKey(user.aiCreditsResetAt) === reservedBeta.resetAt &&
+            dateKey(user.betaAccessUntil) === reservedBeta.accessUntil;
+          const beta = user.betaInviteId != null && (
+            user.aiCredits > 0 || sameReservedBeta
+          );
+          if (!paid && !beta)
             deny("TEAM_CONCIERGE_CREDITS_REQUIRED");
+          return user;
         };
-        await access();
-        const messages = await db.listTeamMessages(input.teamId, ctx.user.id);
+        const sender = await access();
+        const messages: (InferenceMessage & { userId: number })[] =
+          await db.listTeamInferenceHistory(ctx.user.id, input.teamId, 8);
         const dispatchAccess = async () => {
           // The helper rechecks CURRENT members and historical writers, including
           // no-contact. Also protect every author in the captured payload even if
           // their history/membership changed while this request was queued.
           await access();
-          for (const id of new Set(messages.map(item => item.message.userId))) {
+          for (const id of new Set(messages.map(item => item.userId))) {
             if (id === ctx.user.id) continue;
             const participant = await db.getUserById(id);
             if (!participant?.email || !participant.aiProcessingConsent)
@@ -779,12 +922,19 @@ export const appRouter = router({
           }
         };
         const credit = await db.consumeAiCredit(ctx.user.id);
+        // Spending a beta user's LAST credit must not revoke this funded turn.
+        // Still require the same entitlement snapshot and all fresh consent
+        // checks; a queued phase/period/plan change must not authorize disclosure.
+        if (sender.betaInviteId != null) reservedBeta = {
+          inviteId: sender.betaInviteId,
+          premium: sender.premium,
+          planTier: sender.planTier,
+          resetAt: dateKey(sender.aiCreditsResetAt),
+          accessUntil: dateKey(sender.betaAccessUntil),
+        };
         try {
           const reply = await conciergeReply(
-            messages.map(item => ({
-              role: item.message.role,
-              content: item.message.content,
-            })),
+            messages.map(item => ({ role: item.role, content: item.content })),
             input.prompt,
             beforeQwenDispatch(dispatchAccess)
           );
@@ -801,10 +951,7 @@ export const appRouter = router({
             resetAt: credit.resetAt,
           };
         } catch (error) {
-          await refundAiFailure(ctx.user.id, credit.refundContext, error);
-          throw new Error(
-            "CONCIERGE_PROVIDER_ERROR:Qwen could not complete the team request. Your AI credit was returned."
-          );
+          throw conciergeFailure(await refundAiFailure(ctx.user.id, credit.refundContext, error));
         }
       }),
   }),
@@ -913,6 +1060,9 @@ export const appRouter = router({
       owner: await isOwnerRequest(ctx.req),
       phase: await getPhase(),
     })),
+    // Code-only owners must be able to end their cookie session without an app
+    // account. This idempotent mutation grants no privilege and clears no data.
+    lock: publicProcedure.mutation(({ ctx }) => clearOwnerSession(ctx.res, ctx.req)),
     unlock: publicProcedure
       .input(z.object({ code: z.string().min(8).max(128) }))
       .mutation(async ({ ctx, input }) => {
@@ -932,12 +1082,22 @@ export const appRouter = router({
         await requireOwner(ctx.req);
         return db.getActivationMetrics(input.days);
       }),
+    reportsPage: publicProcedure
+      .input(pageInput.extend({ status: z.enum(["open", "closed", "all"]).default("open") }))
+      .query(async ({ ctx, input }) => {
+        await requireOwner(ctx.req);
+        return page(
+          await db.listReports(input.limit + 1, { status: input.status, offset: input.offset }),
+          input.limit,
+          input.offset
+        );
+      }),
     reviewQueue: publicProcedure.query(async ({ ctx }) => {
       await requireOwner(ctx.req);
       const [feedback, focuses, reports, blockers] = await Promise.all([
         db.listPendingFeedback(),
         db.listPendingFocus(),
-        db.listReports(),
+        db.listReports(100, { status: "open" }),
         db.listBetaBlockers(),
       ]);
       return { feedback, focuses, reports, blockers };
@@ -960,11 +1120,22 @@ export const appRouter = router({
           userId: positiveId,
           approved: z.boolean(),
           reason: z.string().trim().min(10).max(1000),
+          expectedFocus: z.string().max(SKY_LIMITS.articleFocus).optional(),
+          expectedStatus: z.string().max(4000).optional(),
         })
       )
       .mutation(async ({ ctx, input }) => {
         await requireOwner(ctx.req);
-        return db.reviewFocus(input.userId, input.approved, input.reason);
+        try {
+          return await db.reviewFocus(input.userId, input.approved, input.reason, {
+            expectedFocus: input.expectedFocus,
+            expectedStatus: input.expectedStatus,
+          });
+        } catch (error) {
+          if (error instanceof Error && error.message === "FOCUS_REVIEW_CONFLICT")
+            throw new TRPCError({ code: "CONFLICT", message: "FOCUS_REVIEW_CONFLICT" });
+          throw error;
+        }
       }),
     resolveReport: publicProcedure
       .input(
@@ -1030,24 +1201,31 @@ export const appRouter = router({
       )
       .mutation(async ({ ctx, input }) => {
         const product = PRODUCTS[input.productId];
-        const checkout = await createCheckoutSession({
-          productId: input.productId,
-          userId: ctx.user.id,
-          email: ctx.user.email,
-          origin: input.origin,
-          idempotencyKey: input.attemptId,
-        });
-        await db.createPendingPurchase(
-          ctx.user.id,
-          product.kind,
-          product.amountCents,
-          product.coins,
-          checkout.sessionId,
-          input.attemptId,
-          checkout.url,
-          product.planTier
-        );
-        return checkout;
+        const origin = paymentOrigin(input.origin);
+        try {
+          await freshSender(ctx.user, false);
+          const user = await db.getUserBillingState(ctx.user.id);
+          if (product.kind === "premium" && user.stripeSubscriptionId)
+            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "SUBSCRIPTION_MANAGEMENT_REQUIRED" });
+          const reserved = await db.reserveCheckoutAttempt(ctx.user.id, product.kind, product.amountCents, product.coins, input.attemptId, product.planTier);
+          if (reserved.sessionId && reserved.url)
+            return { ...product, sessionId: reserved.sessionId, url: reserved.url };
+          // Never release/rotate a reservation after provider or persistence
+          // ambiguity. The helper bounds unknown-session replay by original age.
+          const checkout = await createCheckoutSession({
+            productId: input.productId,
+            userId: ctx.user.id,
+            email: user.email,
+            customerId: user.stripeCustomerId || undefined,
+            origin,
+            idempotencyKey: reserved.idempotencyKey,
+          });
+          await db.createPendingPurchase(
+            ctx.user.id, product.kind, product.amountCents, product.coins,
+            checkout.sessionId, reserved.idempotencyKey, checkout.url, product.planTier
+          );
+          return checkout;
+        } catch (error) { throw billingFailure(error); }
       }),
     donation: protectedProcedure
       .input(
@@ -1058,37 +1236,43 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        const checkout = await createCheckoutSession({
-          productId: "donation",
-          donationAmountCents: input.amountCents,
-          userId: ctx.user.id,
-          email: ctx.user.email,
-          origin: input.origin,
-          idempotencyKey: input.attemptId,
-        });
-        await db.createPendingPurchase(
-          ctx.user.id,
-          "donation",
-          input.amountCents,
-          0,
-          checkout.sessionId,
-          input.attemptId,
-          checkout.url
-        );
-        return checkout;
+        const origin = paymentOrigin(input.origin);
+        try {
+          await freshSender(ctx.user, false);
+          const user = await db.getUserBillingState(ctx.user.id);
+          const reserved = await db.reserveCheckoutAttempt(ctx.user.id, "donation", input.amountCents, 0, input.attemptId);
+          if (reserved.sessionId && reserved.url)
+            return { kind: "donation" as const, coins: 0, aiCredits: 0, planTier: undefined, amountCents: input.amountCents, name: "SKY Studio donation", sessionId: reserved.sessionId, url: reserved.url };
+          const checkout = await createCheckoutSession({
+            productId: "donation",
+            donationAmountCents: input.amountCents,
+            userId: ctx.user.id,
+            email: user.email,
+            customerId: user.stripeCustomerId || undefined,
+            origin,
+            idempotencyKey: reserved.idempotencyKey,
+          });
+          await db.createPendingPurchase(
+            ctx.user.id, "donation", input.amountCents, 0,
+            checkout.sessionId, reserved.idempotencyKey, checkout.url
+          );
+          return checkout;
+        } catch (error) { throw billingFailure(error); }
       }),
     portal: protectedProcedure
       .input(z.object({ origin: z.string().url() }))
-      .mutation(({ ctx, input }) => {
-        if (!ctx.user.stripeCustomerId)
-          throw new Error("STRIPE_CUSTOMER_NOT_READY");
-        return createBillingPortalSession({
-          customerId: ctx.user.stripeCustomerId,
-          origin: input.origin,
-        });
+      .mutation(async ({ ctx, input }) => {
+        const origin = paymentOrigin(input.origin);
+        try {
+          await freshSender(ctx.user, false);
+          const user = await db.getUserBillingState(ctx.user.id);
+          if (!user.stripeCustomerId) throw new Error("STRIPE_CUSTOMER_NOT_READY");
+          return await createBillingPortalSession({ customerId: user.stripeCustomerId, origin });
+        } catch (error) { throw billingFailure(error); }
       }),
     adminEvents: protectedProcedure.query(({ ctx }) => {
-      if (ctx.user.role !== "admin") throw new Error("FORBIDDEN");
+      if (ctx.user.role !== "admin")
+        throw new TRPCError({ code: "FORBIDDEN", message: "FORBIDDEN" });
       return db.listStripeEvents();
     }),
   }),

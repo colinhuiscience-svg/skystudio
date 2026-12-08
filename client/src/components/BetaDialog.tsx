@@ -14,6 +14,7 @@ export type BetaDialogProps = {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  restoreFocus?: HTMLElement | null;
 };
 
 /** Mount when open; unmount in onClose. Radix owns autofocus, focus trapping and Escape. */
@@ -21,13 +22,16 @@ export default function BetaDialog({
   title,
   children,
   onClose,
+  restoreFocus,
 }: BetaDialogProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [opener] = useState<HTMLElement | null>(() =>
-    typeof document !== "undefined" &&
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null
+    restoreFocus?.isConnected
+      ? restoreFocus
+      : typeof document !== "undefined" &&
+          document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
   );
 
   useEffect(() => {

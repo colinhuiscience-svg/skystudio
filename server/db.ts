@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, gte, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, like, notInArray, or, sql } from "drizzle-orm";
 import { drizzle, type MySql2Database } from "drizzle-orm/mysql2";
 import { createPool } from "mysql2/promise";
 import { createHash, randomUUID } from "node:crypto";
@@ -108,6 +108,7 @@ const SELF_USER_FIELDS = [
   "createdAt",
   "updatedAt",
   "lastSignedIn",
+  "hasBillingSubscription",
   "onboardingCompletedAt",
   "badges",
 ] as const;
@@ -118,7 +119,7 @@ type SafeSelf<T> = T extends null
     : Pick<
         NonNullable<T>,
         Extract<keyof NonNullable<T>, (typeof SELF_USER_FIELDS)[number]>
-      >;
+      > & { hasBillingSubscription: boolean };
 export function safeSelfUser<
   T extends
     | (Partial<typeof users.$inferSelect> & { badges?: string[] })
@@ -126,14 +127,30 @@ export function safeSelfUser<
     | undefined,
 >(user: T): SafeSelf<T> {
   if (user == null) return user as unknown as SafeSelf<T>;
-  const fields = user as Record<string, unknown>;
+  const fields = { ...user, ...profileAppearance(user), hasBillingSubscription: Boolean(user.stripeSubscriptionId) } as Record<string, unknown>;
   return Object.fromEntries(
     SELF_USER_FIELDS.filter(key =>
       Object.prototype.hasOwnProperty.call(fields, key)
     ).map(key => [key, fields[key]])
   ) as SafeSelf<T>;
 }
-const PUBLIC_USER_PROJECTION = {
+function profileAppearance(user: Partial<typeof users.$inferSelect> | null | undefined) {
+  const allowed = Boolean(user?.email && user.premium && user.planTier === "supernova");
+  return {
+    profileDecoration: allowed ? user?.profileDecoration || null : null,
+    profileAccent: allowed ? user?.profileAccent || null : null,
+  };
+}
+function publicIdentity(user: Pick<typeof users.$inferSelect,
+  "id" | "name" | "email" | "premium" | "planTier" | "profileDecoration" | "profileAccent"
+>) {
+  return { id: user.id, name: user.name, ...profileAppearance(user) };
+}
+// Entitlement inputs are internal only; every returned identity is allowlisted.
+const INTERNAL_USER_PROJECTION = {
+  email: users.email,
+  premium: users.premium,
+  planTier: users.planTier,
   id: users.id,
   name: users.name,
   profileDecoration: users.profileDecoration,
@@ -178,7 +195,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
 
 export async function getUserByOpenId(openId: string) {
   const db = await getDb();
-  if (!db) return undefined;
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const result = await db
     .select()
     .from(users)
@@ -188,7 +205,7 @@ export async function getUserByOpenId(openId: string) {
 }
 export async function getUserByEmail(email: string) {
   const db = await getDb();
-  if (!db) return undefined;
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return (
     await db.select().from(users).where(eq(users.email, email)).limit(1)
   )[0];
@@ -219,7 +236,7 @@ export async function createPasswordResetToken(
 }
 export async function getActivePasswordResetToken(tokenHash: string) {
   const db = await getDb();
-  if (!db) return undefined;
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return (
     await db
       .select()
@@ -562,32 +579,51 @@ export async function blockUser(blockerId: number, blockedId: number) {
       .insert(blockedUsers)
       .values({ blockerId, blockedId })
       .onDuplicateKeyUpdate({ set: { blockedId } });
+    // These pending contacts are unusable in either direction; release both slots
+    // under the same ordered user locks used by request/accept.
+    await tx.update(partnershipRequests).set({ status: "rejected", updatedAt: new Date() }).where(and(
+      eq(partnershipRequests.status, "pending"),
+      or(and(eq(partnershipRequests.requesterId, blockerId), eq(partnershipRequests.recipientId, blockedId)),
+         and(eq(partnershipRequests.requesterId, blockedId), eq(partnershipRequests.recipientId, blockerId)))
+    ));
   });
 }
-export async function listReports() {
+export async function listReports(
+  limit = 100,
+  options: { status?: "open" | "closed" | "all"; offset?: number } = {}
+) {
   const db = await getDb();
-  if (!db) return [];
-  return db
-    .select()
-    .from(moderationReports)
-    .orderBy(desc(moderationReports.createdAt))
-    .limit(100);
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const page = pageBounds({ limit, offset: options.offset }, 100);
+  const status = options.status || "open";
+  const predicate = status === "all" ? undefined : status === "closed"
+    ? or(eq(moderationReports.status, "resolved"), eq(moderationReports.status, "dismissed"))
+    : or(eq(moderationReports.status, "open"), eq(moderationReports.status, "reviewing"));
+  return db.select().from(moderationReports).where(predicate)
+    .orderBy(desc(moderationReports.createdAt), desc(moderationReports.id))
+    .limit(page.limit).offset(page.offset);
 }
 export async function resolveReport(
   id: number,
   status: "reviewing" | "resolved" | "dismissed",
   reviewerNote?: string
 ) {
+  if (!["reviewing", "resolved", "dismissed"].includes(status)) throw new Error("REPORT_STATUS_INVALID");
   const db = await getDb();
-  if (!db) throw new Error("Database is not available");
-  await db
-    .update(moderationReports)
-    .set({
-      status,
-      reviewerNote: reviewerNote || null,
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  return db.transaction(async tx => {
+    const row = (await tx.select().from(moderationReports).where(eq(moderationReports.id, id)).limit(1).for("update"))[0];
+    if (!row) throw new Error("REPORT_NOT_FOUND");
+    // A stale owner cannot reverse a closed report or overwrite its decision note.
+    if (row.status === "resolved" || row.status === "dismissed" || row.status === status)
+      return { changed: false, status: row.status };
+    const result = await tx.update(moderationReports).set({
+      status, reviewerNote: reviewerNote || null,
       resolvedAt: status === "reviewing" ? null : new Date(),
-    })
-    .where(eq(moderationReports.id, id));
+    }).where(and(eq(moderationReports.id, id), eq(moderationReports.status, row.status)));
+    if (affectedRows(result) !== 1) throw new Error("REPORT_CONFLICT");
+    return { changed: true, status };
+  });
 }
 export async function createEmailUser(input: {
   openId: string;
@@ -631,6 +667,7 @@ export async function createEmailUserWithInvite(
           .limit(1)
           .for("update")
       )[0]?.value || "beta";
+    if (phase !== "beta" && codeHash) throw new Error("BETA_CLOSED");
     if (phase === "beta" && !codeHash) throw new Error("INVITE_CODE_REQUIRED");
     const email = input.email.trim().toLowerCase();
     if (
@@ -737,7 +774,7 @@ export async function createEmailVerificationToken(
 }
 export async function getActiveEmailVerificationToken(tokenHash: string) {
   const db = await getDb();
-  if (!db) return undefined;
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return (
     await db
       .select()
@@ -823,10 +860,10 @@ export async function touchEmailLogin(userId: number) {
 }
 export async function getUserBadges(id: number) {
   const db = await getDb();
-  if (!db) return [] as string[];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const [user, articleRows, commentRows] = await Promise.all([
     db
-      .select({ donor: users.donor, betaInviteId: users.betaInviteId })
+      .select({ email: users.email, donor: users.donor, betaInviteId: users.betaInviteId })
       .from(users)
       .where(eq(users.id, id))
       .limit(1),
@@ -842,13 +879,13 @@ export async function getUserBadges(id: number) {
   const badges: string[] = [];
   if (Number(articleRows[0]?.count || 0) >= 10) badges.push("10 articles");
   if (Number(commentRows[0]?.count || 0) >= 10) badges.push("10 comments");
-  if (user[0]?.donor) badges.push("Heart");
-  if (user[0]?.betaInviteId) badges.push("Beta tester");
+  if (user[0]?.email && user[0]?.donor) badges.push("Heart");
+  if (user[0]?.email && user[0]?.betaInviteId) badges.push("Beta tester");
   return badges;
 }
 export async function getUserById(id: number) {
   const db = await getDb();
-  if (!db) return undefined;
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const user = (
     await db.select().from(users).where(eq(users.id, id)).limit(1)
   )[0];
@@ -883,8 +920,8 @@ function mapArticle(row: any, feedbackCount = 0) {
       .slice(0, 2)
       .toUpperCase(),
     authorId: row.article.authorId,
-    authorDecoration: row.user?.profileDecoration || null,
-    authorAccent: row.user?.profileAccent || null,
+    authorDecoration: profileAppearance(row.user).profileDecoration,
+    authorAccent: profileAppearance(row.user).profileAccent,
     time: row.article.publishedAt || row.article.createdAt,
     feedback: Number(feedbackCount),
     score: null,
@@ -896,76 +933,65 @@ function mapArticle(row: any, feedbackCount = 0) {
   };
 }
 
-async function getBlockedUserIds(viewerId?: number) {
+function pageBounds(options: { limit?: number; offset?: number }, defaultLimit = 200) {
+  const limit = options.limit ?? defaultLimit;
+  const offset = options.offset ?? 0;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 201 || !Number.isSafeInteger(offset) || offset < 0)
+    throw new Error("PAGE_INPUT_INVALID");
+  return { limit, offset };
+}
+async function getBlockedUserIds(
+  viewerId?: number,
+  connection?: DbTransaction | NonNullable<Awaited<ReturnType<typeof getDb>>>
+) {
   if (!viewerId) return new Set<number>();
-  const db = await getDb();
-  if (!db) return new Set<number>();
-  const rows = await db
-    .select({
-      blockedId: blockedUsers.blockedId,
-      blockerId: blockedUsers.blockerId,
-    })
-    .from(blockedUsers)
-    .where(
-      or(
-        eq(blockedUsers.blockerId, viewerId),
-        eq(blockedUsers.blockedId, viewerId)
-      )
-    );
-  return new Set(
-    rows.map(row =>
-      row.blockerId === viewerId ? row.blockedId : row.blockerId
-    )
-  );
+  const db = connection || await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const rows = await db.select({ blockedId: blockedUsers.blockedId, blockerId: blockedUsers.blockerId })
+    .from(blockedUsers).where(or(eq(blockedUsers.blockerId, viewerId), eq(blockedUsers.blockedId, viewerId)));
+  return new Set(rows.map(row => row.blockerId === viewerId ? row.blockedId : row.blockerId));
 }
 
-export async function listPublishedArticles(viewerId?: number) {
+export async function listPublishedArticles(
+  viewerId?: number,
+  options: { limit?: number; offset?: number; search?: string; focus?: string | null; sort?: "newest" | "discussed" } = {}
+) {
   const db = await getDb();
-  if (!db) return [];
-  const rows = await db
-    .select({ article: articles, user: users })
-    .from(articles)
-    .innerJoin(users, eq(articles.authorId, users.id))
-    .where(
-      and(
-        eq(articles.status, "published"),
-        eq(articles.moderationHidden, false)
-      )
-    )
-    .orderBy(desc(articles.publishedAt), desc(articles.createdAt))
-    .limit(200);
-  const blockedIds = await getBlockedUserIds(viewerId);
-  const visibleRows = rows.filter(row => !blockedIds.has(row.article.authorId));
-  const feedbackRows = await db
-    .select({ articleId: feedback.articleId, authorId: feedback.authorId })
-    .from(feedback)
-    .where(eq(feedback.status, "approved"));
-  const countMap = new Map<number, number>();
-  for (const item of feedbackRows)
-    if (!blockedIds.has(item.authorId))
-      countMap.set(item.articleId, (countMap.get(item.articleId) || 0) + 1);
-  const mapped = visibleRows.map(row =>
-    mapArticle(row, countMap.get(row.article.id) ?? 0)
-  );
-  const badgeEntries = await Promise.all(
-    [
-      ...new Set(
-        mapped
-          .map(item => item.authorId)
-          .filter((id): id is number => typeof id === "number")
-      ),
-    ].map(async id => [id, await getUserBadges(id)] as const)
-  );
-  const badgesByUser = new Map(badgeEntries);
-  return mapped.map(item => ({
-    ...item,
-    authorBadges: badgesByUser.get(item.authorId || 0) || [],
-  }));
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const page = pageBounds(options);
+  const blockedIds = await getBlockedUserIds(viewerId, db);
+  const excluded = [...blockedIds];
+  const pattern = options.search?.trim();
+  const predicates = [eq(articles.status, "published"), eq(articles.moderationHidden, false)];
+  if (excluded.length) predicates.push(notInArray(articles.authorId, excluded));
+  if (options.focus != null) predicates.push(eq(articles.focus, options.focus));
+  if (pattern) {
+    // Literal substring, not user-supplied SQL wildcards.
+    const match = `%${pattern.replace(/[\\%_]/g, char => `\\${char}`)}%`;
+    predicates.push(or(like(articles.title, match), like(articles.abstract, match), like(articles.body, match),
+      like(users.name, match), like(articles.focus, match), like(articles.tags, match))!);
+  }
+  const discussionCount = sql<number>`(select count(*) from ${feedback} where ${feedback.articleId} = ${articles.id}
+    and ${feedback.status} = 'approved' ${excluded.length ? sql`and ${notInArray(feedback.authorId, excluded)}` : sql``})`;
+  const ordering = [desc(articles.publishedAt), desc(articles.createdAt), desc(articles.id)];
+  const rows = await db.select({ article: articles, user: users }).from(articles)
+    .innerJoin(users, eq(articles.authorId, users.id)).where(and(...predicates))
+    .orderBy(...(options.sort === "discussed" ? [desc(discussionCount), ...ordering] : ordering))
+    .limit(page.limit).offset(page.offset);
+  if (!rows.length) return [];
+  const feedbackRows = await db.select({ articleId: feedback.articleId, authorId: feedback.authorId }).from(feedback)
+    .where(and(eq(feedback.status, "approved"), inArray(feedback.articleId, rows.map(row => row.article.id)),
+      ...(excluded.length ? [notInArray(feedback.authorId, excluded)] : [])));
+  const counts = new Map<number, number>();
+  for (const item of feedbackRows) counts.set(item.articleId, (counts.get(item.articleId) || 0) + 1);
+  const badges = new Map(await Promise.all([...new Set(rows.map(row => row.article.authorId))]
+    .map(async id => [id, await getUserBadges(id)] as const)));
+  return rows.map(row => ({ ...mapArticle(row, counts.get(row.article.id) || 0), authorBadges: badges.get(row.article.authorId) || [] }));
 }
 
 export async function getArticleById(id: number, viewerId?: number) {
   const db = await getDb();
-  if (!db) return undefined;
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const rows = await db
     .select({ article: articles, user: users })
     .from(articles)
@@ -979,39 +1005,55 @@ export async function getArticleById(id: number, viewerId?: number) {
     return undefined;
   const blockedIds = await getBlockedUserIds(viewerId);
   if (blockedIds.has(rows[0].article.authorId)) return undefined;
-  const feedbackRows = await db
-    .select({ item: feedback, user: users })
-    .from(feedback)
-    .innerJoin(users, eq(feedback.authorId, users.id))
-    .where(and(eq(feedback.articleId, id), eq(feedback.status, "approved")))
-    .orderBy(desc(feedback.createdAt))
-    .limit(100);
-  const visibleFeedbackRows = feedbackRows.filter(
-    row => !blockedIds.has(row.item.authorId)
-  );
-  const authorBadges = await getUserBadges(rows[0].article.authorId);
-  const feedbackWithBadges = await Promise.all(
-    visibleFeedbackRows.map(async row => ({
-      id: row.item.id,
-      author: row.user.name || "SKY student",
-      authorDecoration: row.user.profileDecoration || null,
-      authorAccent: row.user.profileAccent || null,
-      authorBadges: await getUserBadges(row.item.authorId),
-      body: row.item.body,
-      aiReason: row.item.aiReason,
-      reward: row.item.rewardAmount,
-    }))
-  );
+  const page = await listArticleFeedbackPage(viewerId, id, { limit: 100, offset: 0 });
   return {
-    ...mapArticle(rows[0], visibleFeedbackRows.length),
-    authorBadges,
-    feedback: feedbackWithBadges,
+    ...mapArticle(rows[0], page.total),
+    authorBadges: await getUserBadges(rows[0].article.authorId),
+    feedback: page.items,
+    feedbackTotal: page.total,
   };
+}
+export async function listArticleFeedbackPage(
+  viewerId: number | undefined,
+  articleId: number,
+  options: { limit?: number; offset?: number } = {}
+) {
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const page = pageBounds(options, 100);
+  const article = (await db.select().from(articles).where(and(eq(articles.id, articleId), eq(articles.status, "published"))).limit(1))[0];
+  const excluded = [...await getBlockedUserIds(viewerId, db)];
+  if (!article || (article.moderationHidden && article.authorId !== viewerId) || excluded.includes(article.authorId))
+    throw new Error("ARTICLE_NOT_FOUND");
+  const predicate = and(eq(feedback.articleId, articleId), eq(feedback.status, "approved"),
+    ...(excluded.length ? [notInArray(feedback.authorId, excluded)] : []));
+  const [counts, rows] = await Promise.all([
+    db.select({ count: sql<number>`count(*)` }).from(feedback).innerJoin(users, eq(feedback.authorId, users.id)).where(predicate),
+    db.select({ item: feedback, user: users }).from(feedback).innerJoin(users, eq(feedback.authorId, users.id)).where(predicate)
+      .orderBy(desc(feedback.createdAt), desc(feedback.id)).limit(page.limit).offset(page.offset),
+  ]);
+  const total = Number(counts[0]?.count || 0);
+  const items = await Promise.all(rows.map(async row => ({
+    id: row.item.id, author: row.user.name || "SKY student",
+    authorDecoration: profileAppearance(row.user).profileDecoration,
+    authorAccent: profileAppearance(row.user).profileAccent,
+    authorBadges: await getUserBadges(row.item.authorId),
+    body: row.item.body, aiReason: row.item.aiReason, reward: row.item.rewardAmount,
+  })));
+  const end = page.offset + items.length;
+  return { items, total, nextOffset: end < total ? end : null };
+}
+export async function listUserPublishedArticles(userId: number, options: { limit?: number; offset?: number } = {}) {
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const page = pageBounds(options);
+  return db.select().from(articles).where(and(eq(articles.authorId, userId), eq(articles.status, "published")))
+    .orderBy(desc(articles.publishedAt), desc(articles.createdAt), desc(articles.id)).limit(page.limit).offset(page.offset);
 }
 
 export async function listUserDrafts(userId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return db
     .select()
     .from(articles)
@@ -1020,7 +1062,7 @@ export async function listUserDrafts(userId: number) {
 }
 export async function listUserArticles(userId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return db
     .select()
     .from(articles)
@@ -1030,7 +1072,7 @@ export async function listUserArticles(userId: number) {
 }
 export async function listArticleRevisions(userId: number, articleId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return db
     .select()
     .from(articleRevisions)
@@ -1040,7 +1082,7 @@ export async function listArticleRevisions(userId: number, articleId: number) {
         eq(articleRevisions.articleId, articleId)
       )
     )
-    .orderBy(desc(articleRevisions.createdAt))
+    .orderBy(desc(articleRevisions.createdAt), desc(articleRevisions.id))
     .limit(20);
 }
 export async function exportArticleMarkdown(userId: number, articleId: number) {
@@ -1078,6 +1120,9 @@ export async function exportProfile(userId: number) {
       transactions,
       papers,
       purchaseRows,
+      ownBetaFeedback,
+      ownTesterRegistrations,
+      ownProductEvents,
     ] = await Promise.all([
       tx
         .select()
@@ -1139,6 +1184,18 @@ export async function exportProfile(userId: number) {
         .from(purchases)
         .where(eq(purchases.userId, userId))
         .orderBy(purchases.id),
+      tx.select({ id: betaFeedback.id, userId: betaFeedback.userId, task: betaFeedback.task,
+        blocker: betaFeedback.blocker, severity: betaFeedback.severity, details: betaFeedback.details,
+        followUp: betaFeedback.followUp, status: betaFeedback.status, createdAt: betaFeedback.createdAt })
+        .from(betaFeedback).where(eq(betaFeedback.userId, userId)).orderBy(betaFeedback.id),
+      tx.select({ id: testerRegistrations.id, userId: testerRegistrations.userId, track: testerRegistrations.track,
+        interests: testerRegistrations.interests, device: testerRegistrations.device, availability: testerRegistrations.availability,
+        consent: testerRegistrations.consent, status: testerRegistrations.status,
+        createdAt: testerRegistrations.createdAt, updatedAt: testerRegistrations.updatedAt })
+        .from(testerRegistrations).where(eq(testerRegistrations.userId, userId)).orderBy(testerRegistrations.id),
+      tx.select({ id: productEvents.id, userId: productEvents.userId, name: productEvents.name,
+        metadata: productEvents.metadata, createdAt: productEvents.createdAt })
+        .from(productEvents).where(eq(productEvents.userId, userId)).orderBy(productEvents.id),
     ]);
     return {
       exportedAt: new Date().toISOString(),
@@ -1157,6 +1214,9 @@ export async function exportProfile(userId: number) {
       transactions,
       savedPapers: papers,
       purchases: purchaseRows,
+      betaFeedback: ownBetaFeedback,
+      testerRegistrations: ownTesterRegistrations,
+      productEvents: ownProductEvents,
     };
   });
 }
@@ -1299,6 +1359,7 @@ export async function deleteAccount(userId: number) {
 type DraftInput = {
   id?: number;
   clientDraftId?: string;
+  expectedRevisionId?: number | null;
   title: string;
   abstract?: string;
   body: string;
@@ -1375,6 +1436,20 @@ export async function saveDraft(userId: number, input: DraftInput) {
       focus: input.focus,
       tags: JSON.stringify(input.tags),
     };
+    // A lost-ack retry of exactly the current content is a no-op, not a stale
+    // overwrite. It keeps the original numeric ID and creates no extra revision.
+    if (existing && Object.entries(content).every(
+      ([key, value]) => existing[key as keyof typeof existing] === value
+    ) && (!input.clientDraftId || existing.clientDraftId === input.clientDraftId))
+      return existing.id;
+    if (input.expectedRevisionId !== undefined) {
+      if (input.expectedRevisionId !== null && (!Number.isSafeInteger(input.expectedRevisionId) || input.expectedRevisionId <= 0))
+        throw new Error("DRAFT_REVISION_INVALID");
+      const latest = existing ? (await tx.select({ id: articleRevisions.id }).from(articleRevisions)
+        .where(and(eq(articleRevisions.articleId, existing.id), eq(articleRevisions.authorId, userId)))
+        .orderBy(desc(articleRevisions.createdAt), desc(articleRevisions.id)).limit(1))[0]?.id ?? null : null;
+      if (latest !== input.expectedRevisionId) throw new Error("DRAFT_CONFLICT");
+    }
     const values = {
       ...content,
       status: "draft" as const,
@@ -1384,17 +1459,6 @@ export async function saveDraft(userId: number, input: DraftInput) {
     };
     let id = existing?.id;
     if (id) {
-      // An identical retry does not create another revision or require affectedRows=1.
-      if (
-        existing &&
-        Object.entries(content).every(
-          ([key, value]) => existing[key as keyof typeof existing] === value
-        ) &&
-        (!input.clientDraftId ||
-          (existing as { clientDraftId?: string }).clientDraftId ===
-            input.clientDraftId)
-      )
-        return id;
       if (
         affectedRows(
           await tx
@@ -1429,7 +1493,7 @@ export async function publishArticle(userId: number, input: DraftInput) {
   return db.transaction(async tx => {
     const user = (
       await tx
-        .select({ id: users.id, email: users.email, coins: users.coins })
+        .select({ id: users.id, email: users.email, coins: users.coins, focus: users.focus })
         .from(users)
         .where(eq(users.id, userId))
         .limit(1)
@@ -1441,6 +1505,22 @@ export async function publishArticle(userId: number, input: DraftInput) {
     // A retried publication never edits already published content or charges again.
     if (article?.status === "published")
       return { articleId: article.id, coins: user.coins };
+    // Save/read/publish are separate requests. Recheck the acquired revision
+    // while holding the same user/article locks as save, before any debit/write.
+    // Absent tokens retain legacy behavior; null explicitly means no revision.
+    if (input.expectedRevisionId !== undefined) {
+      if (input.expectedRevisionId !== null &&
+          (!Number.isSafeInteger(input.expectedRevisionId) || input.expectedRevisionId <= 0))
+        throw new Error("DRAFT_REVISION_INVALID");
+      const latest = article ? (
+        await tx.select({ id: articleRevisions.id }).from(articleRevisions)
+          .where(and(eq(articleRevisions.articleId, article.id), eq(articleRevisions.authorId, userId)))
+          .orderBy(desc(articleRevisions.createdAt), desc(articleRevisions.id)).limit(1)
+      )[0]?.id ?? null : null;
+      if (latest !== input.expectedRevisionId) throw new Error("DRAFT_CONFLICT");
+    }
+    if (!user.focus?.trim() || user.focus.trim().toLowerCase() === "unassigned")
+      throw new Error("FOCUS_REQUIRED");
     if (
       !canPublishWithCoins(user.coins) ||
       affectedRows(
@@ -1765,7 +1845,7 @@ function humanReason(reason: string) {
 }
 export async function listOwnFeedback(userId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return db
     .select()
     .from(feedback)
@@ -1774,11 +1854,11 @@ export async function listOwnFeedback(userId: number) {
 }
 export async function listPendingFeedback() {
   const db = await getDb();
-  if (!db) return [];
-  return db
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const rows = await db
     .select({
       feedback,
-      author: PUBLIC_USER_PROJECTION,
+      author: INTERNAL_USER_PROJECTION,
       article: {
         id: articles.id,
         title: articles.title,
@@ -1790,6 +1870,7 @@ export async function listPendingFeedback() {
     .innerJoin(articles, eq(feedback.articleId, articles.id))
     .where(eq(feedback.status, "pending"))
     .orderBy(feedback.createdAt);
+  return rows.map(row => ({ ...row, author: publicIdentity(row.author) }));
 }
 export async function reviewPendingFeedback(
   id: number,
@@ -1998,7 +2079,7 @@ export async function appealFeedback(
 }
 export async function listPendingFocus() {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const rows = await db
     .select({
       id: users.id,
@@ -2020,11 +2101,12 @@ export async function listPendingFocus() {
 export async function reviewFocus(
   userId: number,
   approved: boolean,
-  reason: string
+  reason: string,
+  expected: { expectedFocus?: string; expectedStatus?: string } = {}
 ) {
   const note = humanReason(reason);
   const db = await getDb();
-  if (!db) throw new Error("Database is not available");
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return db.transaction(async tx => {
     const user = (
       await tx
@@ -2035,6 +2117,11 @@ export async function reviewFocus(
         .for("update")
     )[0];
     if (!user?.email || !user.focus) throw new Error("FOCUS_NOT_FOUND");
+    // Existing pending state is the validation note, not an invented schema column.
+    if (user.focusValidated || user.focusValidationNote?.startsWith("Human review (rejected):") ||
+      (expected.expectedFocus !== undefined && expected.expectedFocus !== user.focus) ||
+      (expected.expectedStatus !== undefined && expected.expectedStatus !== (user.focusValidationNote || "")))
+      throw new Error("FOCUS_REVIEW_CONFLICT");
     const validationNote = `Human review (${approved ? "approved" : "rejected"}): ${note}`;
     await tx
       .update(users)
@@ -2061,7 +2148,7 @@ export async function reviewFocus(
 }
 export async function listBetaBlockers() {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return db
     .select()
     .from(betaFeedback)
@@ -2074,13 +2161,12 @@ export async function getActivationMetrics(days: number) {
   if (!Number.isInteger(days) || days < 1 || days > 3650)
     throw new Error("METRICS_DAYS_INVALID");
   const db = await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const since = new Date(Date.now() - days * 86_400_000);
-  const rows = db
-    ? await db
+  const rows = await db
         .select({ userId: productEvents.userId, name: productEvents.name })
         .from(productEvents)
-        .where(gte(productEvents.createdAt, since))
-    : [];
+        .where(gte(productEvents.createdAt, since));
   return {
     timeframeDays: days,
     since: since.toISOString(),
@@ -2097,12 +2183,20 @@ export async function getActivationMetrics(days: number) {
 
 export async function listConciergeMessages(userId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return db
     .select()
     .from(conciergeMessages)
     .where(eq(conciergeMessages.userId, userId))
     .orderBy(conciergeMessages.createdAt);
+}
+export async function listConciergeInferenceHistory(userId: number, limit = 8) {
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const page = pageBounds({ limit }, 8);
+  const rows = await db.select({ role: conciergeMessages.role, content: conciergeMessages.content }).from(conciergeMessages)
+    .where(eq(conciergeMessages.userId, userId)).orderBy(desc(conciergeMessages.createdAt), desc(conciergeMessages.id)).limit(page.limit);
+  return rows.reverse();
 }
 export async function addConciergeTurn(
   userId: number,
@@ -2120,9 +2214,13 @@ export async function addConciergeTurn(
     ]);
   });
 }
-function nextMonth() {
-  const date = new Date();
-  date.setMonth(date.getMonth() + 1);
+function nextMonth(base = new Date()) {
+  const date = new Date(base);
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  date.setUTCDate(Math.min(day, lastDay));
   return date;
 }
 export async function consumeAiCredit(userId: number) {
@@ -2137,6 +2235,9 @@ export async function consumeAiCredit(userId: number) {
           aiCreditsResetAt: users.aiCreditsResetAt,
           premium: users.premium,
           planTier: users.planTier,
+          stripeSubscriptionId: users.stripeSubscriptionId,
+          stripeCustomerId: users.stripeCustomerId,
+          betaAccessUntil: users.betaAccessUntil,
         })
         .from(users)
         .where(eq(users.id, userId))
@@ -2147,6 +2248,15 @@ export async function consumeAiCredit(userId: number) {
     let credits = row.aiCredits;
     let resetAt = row.aiCreditsResetAt;
     if (!resetAt || resetAt <= new Date()) {
+      // Paid allowances are only refilled by settled invoice periods. Keep stored
+      // balances/access intact while renewal/grace policy remains undecided.
+      // Customer-only legacy bindings also fail closed unless active beta access
+      // independently authorizes a non-subscription rollover.
+      const activeBeta = row.betaAccessUntil && row.betaAccessUntil > new Date();
+      if (row.stripeSubscriptionId || (row.stripeCustomerId && !activeBeta)) {
+        if (!canConsumeAiCredit(credits)) return { error: resetAt ? `AI_CREDITS_EXHAUSTED:${resetAt.toISOString()}` : "AI_CREDITS_EXHAUSTED" } as const;
+        resetAt = resetAt || nextMonth();
+      } else {
       const tier =
         row.premium && row.planTier !== "free"
           ? (row.planTier as PlanTier)
@@ -2154,6 +2264,7 @@ export async function consumeAiCredit(userId: number) {
       credits =
         tier && PLAN_ALLOWANCES[tier] ? PLAN_ALLOWANCES[tier].aiCredits : 0;
       resetAt = nextMonth();
+      }
     }
     if (!canConsumeAiCredit(credits)) {
       await tx
@@ -2772,8 +2883,9 @@ export async function listTransactions(userId: number) {
 }
 export async function listPurchases(userId: number) {
   const db = await getDb();
-  if (!db) return [];
-  return db
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  return db.transaction(async tx => {
+    const rows = await tx
     .select({
       id: purchases.id,
       userId: purchases.userId,
@@ -2787,7 +2899,106 @@ export async function listPurchases(userId: number) {
     })
     .from(purchases)
     .where(eq(purchases.userId, userId))
-    .orderBy(desc(purchases.createdAt));
+    .orderBy(desc(purchases.createdAt), desc(purchases.id));
+    const refunded = new Map<number, number>();
+    // Select markers only for already owner-scoped purchase IDs, in bounded
+    // query batches. Never expose provider/event IDs or unrelated refund data.
+    for (let offset = 0; offset < rows.length; offset += 100) {
+      const owned = new Map(rows.slice(offset, offset + 100).map(row => [row.id, row]));
+      const markers = await tx.select({ id: stripeEvents.id, type: stripeEvents.type }).from(stripeEvents)
+        .where(or(...[...owned.keys()].map(id => like(stripeEvents.type, `sky.refund:${id}:%`))));
+      for (const marker of markers) {
+        if (!/^sky:refund:[a-f0-9]{64}$/.test(marker.id)) continue;
+        const match = /^sky\.refund:(\d+):(\d+)$/.exec(marker.type);
+        const id = Number(match?.[1]), amount = Number(match?.[2]);
+        const purchase = owned.get(id);
+        if (!match || !purchase || !Number.isSafeInteger(amount) || amount < 0 || amount > purchase.amountCents)
+          throw new Error("BILLING_REFUND_UNRESOLVED");
+        // Existing markers are cumulative per payment. Do not guess a sum or
+        // claw back spent coins/entitlements; retain the confirmed high-water.
+        refunded.set(id, Math.max(refunded.get(id) || 0, amount));
+      }
+    }
+    return rows.map(row => {
+      const refundAmountCents = refunded.get(row.id) || 0;
+      const refundState: "none" | "partial" | "full" = refundAmountCents === 0 ? "none"
+        : refundAmountCents === row.amountCents ? "full" : "partial";
+      return { ...row, refundAmountCents, refundState };
+    });
+  });
+}
+// Billing reconciliation uses existing stripeEvents primary keys as namespaced,
+// deterministic markers; no operation-ledger table or migration is assumed.
+function billingMarker(kind: string, identity: string) {
+  return `sky:${kind}:${createHash("sha256").update(identity).digest("hex")}`;
+}
+function billingDuplicate(error: unknown) {
+  const driver = error as { code?: string; errno?: number; cause?: { code?: string; errno?: number } };
+  return (driver?.cause?.code || driver?.code) === "ER_DUP_ENTRY" || (driver?.cause?.errno || driver?.errno) === 1062;
+}
+async function insertBillingEvent(tx: DbTransaction, id: string, type: string) {
+  const existing = (await tx.select().from(stripeEvents).where(eq(stripeEvents.id, id)).limit(1).for("update"))[0];
+  if (existing) {
+    if (existing.type !== type) throw new Error("BILLING_EVENT_CONFLICT");
+    return false;
+  }
+  try { await tx.insert(stripeEvents).values({ id, type }); }
+  catch (error) {
+    if (!billingDuplicate(error)) throw error;
+    const duplicate = (await tx.select().from(stripeEvents).where(eq(stripeEvents.id, id)).limit(1).for("update"))[0];
+    if (!duplicate || duplicate.type !== type) throw new Error("BILLING_EVENT_CONFLICT");
+    return false;
+  }
+  return true;
+}
+export async function getUserBillingState(userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
+  const user = (await db.select({ id: users.id, email: users.email, stripeCustomerId: users.stripeCustomerId, stripeSubscriptionId: users.stripeSubscriptionId, premium: users.premium, planTier: users.planTier }).from(users).where(eq(users.id, userId)).limit(1))[0];
+  if (!user?.email) throw new Error("USER_NOT_FOUND");
+  return user;
+}
+// Router must reserve BEFORE the external checkout call, and use this scoped
+// key for both Stripe idempotency and createPendingPurchase. Ambiguous failures
+// retain the reservation. A conservative local replay cutoff is NOT a promise
+// about provider key retention; stale unknown sessions require reconciliation.
+const CHECKOUT_UNKNOWN_REPLAY_MAX_MS = 60 * 60 * 1000;
+function completeCheckoutReservation(sessionId: string | null, url: string | null) {
+  if (!sessionId || !url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && parsed.hostname === "checkout.stripe.com"
+      && !parsed.username && !parsed.password && !parsed.port;
+  } catch { return false; }
+}
+export async function reserveCheckoutAttempt(userId: number, kind: "coin_pack" | "coffee" | "premium" | "donation", amountCents: number, coinAmount: number, attemptId: string, planTier?: PlanTier) {
+  const db = await getDb();
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
+  if (!attemptId || attemptId.length > 128 || !Number.isInteger(amountCents) || amountCents < 0) throw new Error("BILLING_INPUT_INVALID");
+  const key = billingMarker("checkout", `${userId}:${attemptId}`);
+  return db.transaction(async tx => {
+    const user = (await tx.select().from(users).where(eq(users.id, userId)).limit(1).for("update"))[0];
+    if (!user?.email) throw new Error("USER_NOT_FOUND");
+    if (kind === "premium" && user.stripeSubscriptionId) throw new Error("SUBSCRIPTION_MANAGEMENT_REQUIRED");
+    const prior = (await tx.select().from(purchases).where(eq(purchases.checkoutIdempotencyKey, key)).limit(1).for("update"))[0];
+    if (prior) {
+      if (prior.userId !== userId || prior.kind !== kind || prior.amountCents !== amountCents || prior.coinAmount !== coinAmount || (prior.planTier || "free") !== (planTier || "free")) throw new Error("BILLING_ATTEMPT_CONFLICT");
+      if (prior.status !== "processing") throw new Error("BILLING_ATTEMPT_TERMINAL");
+      if (!completeCheckoutReservation(prior.stripeSessionId, prior.stripeCheckoutUrl)) {
+        const createdAt = prior.createdAt instanceof Date ? prior.createdAt.getTime() : NaN;
+        const age = Date.now() - (createdAt ?? NaN);
+        if (prior.stripeSessionId || prior.stripeCheckoutUrl || !Number.isFinite(age) || age < 0 || age >= CHECKOUT_UNKNOWN_REPLAY_MAX_MS)
+          throw new Error("BILLING_RECONCILIATION_REQUIRED");
+      }
+      return { idempotencyKey: key, sessionId: prior.stripeSessionId, url: prior.stripeCheckoutUrl };
+    }
+    if (kind === "premium") {
+      const pending = (await tx.select({ id: purchases.id }).from(purchases).where(and(eq(purchases.userId, userId), eq(purchases.kind, "premium"), eq(purchases.status, "processing"))).limit(1))[0];
+      if (pending) throw new Error("BILLING_CHECKOUT_IN_PROGRESS");
+    }
+    await tx.insert(purchases).values({ userId, kind, amountCents, coinAmount, planTier: planTier || "free", checkoutIdempotencyKey: key, status: "processing", createdAt: new Date() });
+    return { idempotencyKey: key, sessionId: null, url: null };
+  });
 }
 export async function createPendingPurchase(
   userId: number,
@@ -2800,38 +3011,28 @@ export async function createPendingPurchase(
   planTier?: PlanTier
 ) {
   const db = await getDb();
-  if (!db) throw new Error("Database is not available");
-  const row = await db
-    .insert(purchases)
-    .values({
-      userId,
-      kind,
-      amountCents,
-      coinAmount,
-      planTier: planTier || "free",
-      stripeSessionId,
-      checkoutIdempotencyKey,
-      stripeCheckoutUrl,
-      status: "processing",
-    })
-    .onDuplicateKeyUpdate({
-      set: { stripeSessionId, stripeCheckoutUrl, updatedAt: new Date() },
-    });
-  return Number(row[0].insertId);
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
+  return db.transaction(async tx => {
+    const user = (await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1).for("update"))[0];
+    if (!user) throw new Error("USER_NOT_FOUND");
+    const prior = (await tx.select().from(purchases).where(or(eq(purchases.stripeSessionId, stripeSessionId), eq(purchases.checkoutIdempotencyKey, checkoutIdempotencyKey))).limit(1).for("update"))[0];
+    if (prior) {
+      if (prior.userId !== userId || prior.kind !== kind || prior.coinAmount !== coinAmount || (prior.planTier || "free") !== (planTier || "free") || (prior.status === "processing" && prior.amountCents !== amountCents) || (prior.stripeSessionId && prior.stripeSessionId !== stripeSessionId) || (prior.checkoutIdempotencyKey && prior.checkoutIdempotencyKey !== checkoutIdempotencyKey)) throw new Error("BILLING_PURCHASE_CONFLICT");
+      await tx.update(purchases).set({ stripeSessionId, stripeCheckoutUrl, checkoutIdempotencyKey, updatedAt: new Date() }).where(eq(purchases.id, prior.id));
+      return prior.id; // never downgrade succeeded/refunded/failed state
+    }
+    const result = await tx.insert(purchases).values({ userId, kind, amountCents, coinAmount, planTier: planTier || "free", stripeSessionId, checkoutIdempotencyKey, stripeCheckoutUrl, status: "processing" });
+    return Number(result[0].insertId);
+  });
 }
 export async function recordStripeEvent(eventId: string, type: string) {
   const db = await getDb();
-  if (!db) throw new Error("Database is not available");
-  try {
-    await db.insert(stripeEvents).values({ id: eventId, type });
-    return true;
-  } catch {
-    return false;
-  }
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
+  return db.transaction(tx => insertBillingEvent(tx, eventId, type));
 }
 export async function listStripeEvents() {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return db
     .select({
       id: stripeEvents.id,
@@ -2842,83 +3043,80 @@ export async function listStripeEvents() {
     .orderBy(desc(stripeEvents.createdAt))
     .limit(100);
 }
-export async function clearPremiumBySubscription(subscriptionId: string) {
+export async function clearPremiumBySubscription(subscriptionId: string, eventId?: string) {
   const db = await getDb();
-  if (!db) throw new Error("Database is not available");
-  await db
-    .update(users)
-    .set({
-      premium: false,
-      planTier: "free",
-      stripeSubscriptionId: null,
-      aiCredits: 0,
-    })
-    .where(eq(users.stripeSubscriptionId, subscriptionId));
-  await db
-    .update(purchases)
-    .set({ status: "cancelled" })
-    .where(eq(purchases.stripeSubscriptionId, subscriptionId));
-}
-export async function fulfillPremiumRenewal(
-  subscriptionId: string,
-  eventId: string,
-  customerId?: string
-) {
-  const db = await getDb();
-  if (!db) throw new Error("Database is not available");
-  return db.transaction(async tx => {
-    try {
-      await tx
-        .insert(stripeEvents)
-        .values({ id: eventId, type: "invoice.paid" });
-    } catch {
-      return;
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
+  await db.transaction(async tx => {
+    const user = (await tx.select().from(users).where(eq(users.stripeSubscriptionId, subscriptionId)).limit(1).for("update"))[0];
+    if (eventId && !await insertBillingEvent(tx, eventId, "customer.subscription.deleted")) return;
+    await insertBillingEvent(tx, billingMarker("cancel", subscriptionId), "sky.subscription.cancelled");
+    if (user) {
+      const activeBeta = Boolean(user.betaAccessUntil && user.betaAccessUntil > new Date());
+      // Keep an independently active beta grant's existing state, without
+      // guessing a replacement tier, adding credits or extending its expiry.
+      await tx.update(users).set({ premium: activeBeta && user.premium, planTier: activeBeta ? user.planTier : "free", stripeSubscriptionId: null, aiCredits: activeBeta ? user.aiCredits : 0 }).where(and(eq(users.id, user.id), eq(users.stripeSubscriptionId, subscriptionId)));
     }
-    const user = (
-      await tx
-        .select({ id: users.id, email: users.email, planTier: users.planTier })
-        .from(users)
-        .where(
-          or(
-            eq(users.stripeSubscriptionId, subscriptionId),
-            customerId
-              ? eq(users.stripeCustomerId, customerId)
-              : eq(users.stripeSubscriptionId, subscriptionId)
-          )
-        )
-        .limit(1)
-        .for("update")
-    )[0];
-    if (!user?.email) return;
-    const tier =
-      user.planTier === "wisp" ||
-      user.planTier === "nebula" ||
-      user.planTier === "supernova"
-        ? user.planTier
-        : "nebula";
-    const allowance = PLAN_ALLOWANCES[tier];
-    const resetAt = new Date();
-    resetAt.setMonth(resetAt.getMonth() + 1);
-    await tx
-      .update(users)
-      .set({
-        premium: true,
-        planTier: tier,
-        stripeSubscriptionId: subscriptionId,
-        stripeCustomerId: customerId || undefined,
-        coins: sql`${users.coins} + ${allowance.monthlyCoins}`,
-        aiCredits: allowance.aiCredits,
-        aiCreditsResetAt: resetAt,
-      })
-      .where(eq(users.id, user.id));
-    await tx
-      .insert(coinTransactions)
-      .values({
-        userId: user.id,
-        amount: allowance.monthlyCoins,
-        kind: "premium_renewal",
-        description: `${tier} monthly coins`,
-      });
+    await tx.update(purchases).set({ status: "cancelled" }).where(eq(purchases.stripeSubscriptionId, subscriptionId));
+  });
+}
+type BillingPeriod = { start: Date; end: Date };
+function validBillingPeriod(period?: BillingPeriod): period is BillingPeriod {
+  return Boolean(period && Number.isFinite(period.start.getTime()) && Number.isFinite(period.end.getTime()) && period.start.getTime() > 0 && period.end > period.start);
+}
+export async function fulfillPremiumRenewal(subscriptionId: string, eventId: string, customerId?: string, period?: BillingPeriod) {
+  const db = await getDb();
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
+  return db.transaction(async tx => {
+    // A tombstone makes cancellation terminal even if checkout/invoice was late.
+    const canceled = (await tx.select({ id: stripeEvents.id }).from(stripeEvents).where(eq(stripeEvents.id, billingMarker("cancel", subscriptionId))).limit(1))[0];
+    if (canceled) { await insertBillingEvent(tx, eventId, "invoice.paid"); return; }
+    const user = (await tx.select().from(users).where(eq(users.stripeSubscriptionId, subscriptionId)).limit(1).for("update"))[0];
+    if (!user) throw new Error("BILLING_SUBSCRIPTION_UNRESOLVED"); // rollback; retry after initial binding
+    if (!user.email) { await insertBillingEvent(tx, eventId, "invoice.paid"); return; }
+    if (!user.premium || !customerId || user.stripeCustomerId !== customerId || !["wisp", "nebula", "supernova"].includes(user.planTier || "")) throw new Error("BILLING_SUBSCRIPTION_UNRESOLVED");
+    if (!validBillingPeriod(period)) throw new Error("BILLING_PERIOD_UNRESOLVED");
+    if (!await insertBillingEvent(tx, eventId, "invoice.paid")) return;
+    const periodKey = billingMarker("period", `${subscriptionId}:${period.end.getTime()}`);
+    if (!await insertBillingEvent(tx, periodKey, `sky.funded:${period.start.getTime()}:${period.end.getTime()}`)) return;
+    const allowance = PLAN_ALLOWANCES[user.planTier as PlanTier];
+    const newerPeriod = !user.aiCreditsResetAt || period.end > user.aiCreditsResetAt;
+    // Coins belong to each funded period. AI balance is a high-water boundary:
+    // old/duplicate delivery may not reset spent credits or move time backwards.
+    await tx.update(users).set({ coins: sql`${users.coins} + ${allowance.monthlyCoins}`, ...(newerPeriod ? { aiCredits: allowance.aiCredits, aiCreditsResetAt: period.end } : {}) }).where(eq(users.id, user.id));
+    await tx.insert(coinTransactions).values({ userId: user.id, amount: allowance.monthlyCoins, kind: "premium_renewal", description: `${user.planTier} monthly coins` });
+  });
+}
+export async function failPendingPurchase(sessionId: string, eventId: string, eventType: string) {
+  const db = await getDb();
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
+  await db.transaction(async tx => {
+    const purchase = (await tx.select().from(purchases).where(eq(purchases.stripeSessionId, sessionId)).limit(1).for("update"))[0];
+    if (!purchase) throw new Error("BILLING_PURCHASE_UNRESOLVED");
+    if (!await insertBillingEvent(tx, eventId, eventType)) return;
+    if (purchase.status === "processing") await tx.update(purchases).set({ status: eventType === "checkout.session.expired" ? "cancelled" : "failed" }).where(eq(purchases.id, purchase.id));
+  });
+}
+export async function reconcilePurchaseRefund(eventId: string, paymentIntentId: string | undefined, amount: number, amountRefunded: number, currency: string) {
+  if (!paymentIntentId || currency !== "usd" || !Number.isInteger(amount) || amount < 0 || !Number.isInteger(amountRefunded) || amountRefunded < 0 || amountRefunded > amount) throw new Error("BILLING_REFUND_UNRESOLVED");
+  const db = await getDb();
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
+  await db.transaction(async tx => {
+    const link = (await tx.select().from(stripeEvents).where(eq(stripeEvents.id, billingMarker("payment", paymentIntentId))).limit(1))[0];
+    const purchaseId = Number(link?.type?.split(":")[1]);
+    if (!Number.isSafeInteger(purchaseId) || purchaseId < 1) throw new Error("BILLING_REFUND_UNRESOLVED");
+    const purchase = (await tx.select().from(purchases).where(eq(purchases.id, purchaseId)).limit(1).for("update"))[0];
+    if (!purchase || purchase.amountCents !== amount) throw new Error("BILLING_REFUND_UNRESOLVED");
+    if (!await insertBillingEvent(tx, eventId, "charge.refunded")) return;
+    const refundKey = billingMarker("refund", paymentIntentId);
+    const previous = (await tx.select().from(stripeEvents).where(eq(stripeEvents.id, refundKey)).limit(1))[0];
+    const previousAmount = Number(previous?.type?.split(":")[2] || 0);
+    const cumulative = Math.max(previousAmount, amountRefunded);
+    const type = `sky.refund:${purchaseId}:${cumulative}`;
+    if (previous) await tx.update(stripeEvents).set({ type }).where(eq(stripeEvents.id, refundKey));
+    else await tx.insert(stripeEvents).values({ id: refundKey, type });
+    if (amount > 0 && cumulative === amount && purchase.status === "succeeded") await tx.update(purchases).set({ status: "cancelled" }).where(eq(purchases.id, purchase.id));
+    // Existing enum has no refunded/partial_refund state. Marker records exact
+    // financial reconciliation; entitlement recovery is intentionally undecided.
   });
 }
 export async function fulfillPurchase(
@@ -2931,116 +3129,49 @@ export async function fulfillPurchase(
   customerId?: string,
   amountCents = 0,
   planTier?: PlanTier,
-  aiCredits = 0
+  aiCredits = 0,
+  evidence?: { eventType?: string; expectedAmountCents?: number; checkoutIdempotencyKey?: string; paymentIntentId?: string; period?: BillingPeriod; occurredAt?: Date }
 ) {
   const db = await getDb();
-  if (!db) throw new Error("Database is not available");
+  if (!db) throw new Error("BILLING_UNAVAILABLE");
   return db.transaction(async tx => {
-    const beneficiary = (
-      await tx
-        .select()
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1)
-        .for("update")
-    )[0];
+    const beneficiary = (await tx.select().from(users).where(eq(users.id, userId)).limit(1).for("update"))[0];
     if (!beneficiary) throw new Error("USER_NOT_FOUND");
-    const alreadyHandled = (
-      await tx
-        .select({ id: stripeEvents.id })
-        .from(stripeEvents)
-        .where(eq(stripeEvents.id, eventId))
-        .limit(1)
-    )[0];
-    if (alreadyHandled) return;
-    try {
-      await tx
-        .insert(stripeEvents)
-        .values({ id: eventId, type: "checkout.session.completed" });
-    } catch {
-      return;
+    const purchase = (await tx.select().from(purchases).where(evidence?.checkoutIdempotencyKey ? or(eq(purchases.stripeSessionId, sessionId), eq(purchases.checkoutIdempotencyKey, evidence.checkoutIdempotencyKey)) : eq(purchases.stripeSessionId, sessionId)).limit(1).for("update"))[0];
+    if (purchase && (purchase.userId !== userId || purchase.kind !== type || purchase.coinAmount !== coins || (purchase.planTier || "free") !== (planTier || "free") || (purchase.status === "processing" && purchase.amountCents !== (evidence?.expectedAmountCents ?? amountCents)) || (purchase.stripeSubscriptionId && purchase.stripeSubscriptionId !== subscriptionId) || (purchase.stripeSessionId && purchase.stripeSessionId !== sessionId) || (evidence?.checkoutIdempotencyKey && purchase.checkoutIdempotencyKey && purchase.checkoutIdempotencyKey !== evidence.checkoutIdempotencyKey))) throw new Error("BILLING_PURCHASE_CONFLICT");
+    if (type === "premium" && (!planTier || !PLAN_ALLOWANCES[planTier] || !subscriptionId || !customerId)) throw new Error("BILLING_SUBSCRIPTION_UNRESOLVED");
+    if (!Number.isInteger(amountCents) || amountCents < 0) throw new Error("BILLING_SETTLEMENT_INVALID");
+    if (!await insertBillingEvent(tx, eventId, evidence?.eventType || "checkout.session.completed")) return;
+    let purchaseId = purchase?.id;
+    if (!purchase) {
+      const result = await tx.insert(purchases).values({ userId, kind: type, planTier: planTier || "free", amountCents, coinAmount: coins, stripeSessionId: sessionId, checkoutIdempotencyKey: evidence?.checkoutIdempotencyKey, stripeSubscriptionId: subscriptionId || null, status: "succeeded" });
+      purchaseId = Number(result[0].insertId);
     }
-    const purchase = (
-      await tx
-        .select()
-        .from(purchases)
-        .where(eq(purchases.stripeSessionId, sessionId))
-        .limit(1)
-    )[0];
-    if (purchase?.status === "succeeded") return;
-    if (purchase)
-      await tx
-        .update(purchases)
-        .set({
-          status: "succeeded",
-          planTier: planTier || purchase.planTier || "free",
-          stripeSubscriptionId: subscriptionId || null,
-        })
-        .where(eq(purchases.id, purchase.id));
-    else
-      await tx
-        .insert(purchases)
-        .values({
-          userId,
-          kind: type,
-          planTier: planTier || "free",
-          amountCents,
-          coinAmount: coins,
-          stripeSessionId: sessionId,
-          stripeSubscriptionId: subscriptionId || null,
-          status: "succeeded",
-        });
-    // Record confirmed financial history, but never revive a retired account.
-    if (!beneficiary.email) return;
+    if (evidence?.paymentIntentId) await insertBillingEvent(tx, billingMarker("payment", evidence.paymentIntentId), `sky.payment:${purchaseId}`);
+    if (purchase?.status === "succeeded" || purchase?.status === "cancelled") return;
+    if (purchase) await tx.update(purchases).set({ status: "succeeded", amountCents, stripeSessionId: sessionId, stripeSubscriptionId: subscriptionId || null }).where(eq(purchases.id, purchase.id));
+    if (!beneficiary.email) return; // financial history, never revive retired users
     if (type === "coin_pack" && coins > 0) {
-      await tx
-        .update(users)
-        .set({ coins: sql`${users.coins} + ${coins}` })
-        .where(eq(users.id, userId));
-      await tx
-        .insert(coinTransactions)
-        .values({
-          userId,
-          amount: coins,
-          kind: "purchase",
-          description: `Purchased ${coins} coins`,
-        });
+      await tx.update(users).set({ coins: sql`${users.coins} + ${coins}` }).where(eq(users.id, userId));
+      await tx.insert(coinTransactions).values({ userId, amount: coins, kind: "purchase", description: `Purchased ${coins} coins` });
     }
     if (type === "premium") {
-      const tier = planTier || "nebula";
-      const allowance = PLAN_ALLOWANCES[tier];
-      const resetAt = new Date();
-      resetAt.setMonth(resetAt.getMonth() + 1);
-      await tx
-        .update(users)
-        .set({
-          premium: true,
-          planTier: tier,
-          stripeSubscriptionId: subscriptionId || null,
-          stripeCustomerId: customerId || null,
-          coins: sql`${users.coins} + ${allowance.monthlyCoins}`,
-          aiCredits: aiCredits || allowance.aiCredits,
-          aiCreditsResetAt: resetAt,
-        })
-        .where(eq(users.id, userId));
-      await tx
-        .insert(coinTransactions)
-        .values({
-          userId,
-          amount: allowance.monthlyCoins,
-          kind: "premium",
-          description: `${tier} monthly coins`,
-        });
-    } else if (type === "donation")
-      await tx
-        .update(users)
-        .set({ donor: true, stripeCustomerId: customerId || undefined })
-        .where(eq(users.id, userId));
-    else if (customerId)
-      await tx
-        .update(users)
-        .set({ stripeCustomerId: customerId })
-        .where(eq(users.id, userId));
+      const canceled = (await tx.select({ id: stripeEvents.id }).from(stripeEvents).where(eq(stripeEvents.id, billingMarker("cancel", subscriptionId!))).limit(1).for("update"))[0];
+      if (canceled || (beneficiary.stripeSubscriptionId && beneficiary.stripeSubscriptionId !== subscriptionId) || (beneficiary.stripeCustomerId && beneficiary.stripeCustomerId !== customerId)) {
+        await insertBillingEvent(tx, billingMarker("conflict", sessionId), "sky.subscription.reconciliation_required");
+        return; // record settled purchase, never detach current subscription
+      }
+      if (beneficiary.stripeSubscriptionId === subscriptionId) return; // another session cannot mint another initial allowance
+      const allowance = PLAN_ALLOWANCES[planTier!];
+      const period = validBillingPeriod(evidence?.period) ? evidence.period : undefined;
+      const resetAt = period?.end || nextMonth(evidence?.occurredAt || new Date());
+      if (period) await insertBillingEvent(tx, billingMarker("period", `${subscriptionId}:${period.end.getTime()}`), `sky.funded:${period.start.getTime()}:${period.end.getTime()}`);
+      await tx.update(users).set({ premium: true, planTier: planTier!, stripeSubscriptionId: subscriptionId!, stripeCustomerId: beneficiary.stripeCustomerId || customerId!, coins: sql`${users.coins} + ${allowance.monthlyCoins}`, aiCredits: allowance.aiCredits, aiCreditsResetAt: resetAt }).where(eq(users.id, userId));
+      await tx.insert(coinTransactions).values({ userId, amount: allowance.monthlyCoins, kind: "premium", description: `${planTier} monthly coins` });
+    } else {
+      const binding = !beneficiary.stripeCustomerId && customerId ? { stripeCustomerId: customerId } : {};
+      if (type === "donation" || Object.keys(binding).length) await tx.update(users).set({ ...(type === "donation" ? { donor: true } : {}), ...binding }).where(eq(users.id, userId));
+    }
   });
 }
 const PROFILE_DECORATIONS = new Set(["cloud", "constellation", "orbit"]);
@@ -3141,40 +3272,36 @@ export async function partnershipUsage(userId: number) {
   if (!db) throw new Error("Database is not available");
   return partnershipUsageWithDb(db, userId);
 }
-async function partnershipUsageWithDb(
-  db: DbTransaction | NonNullable<Awaited<ReturnType<typeof getDb>>>,
-  userId: number
+async function activePartnershipsWithDb(
+  db: DbTransaction | NonNullable<Awaited<ReturnType<typeof getDb>>>, userId: number
 ) {
-  const [active, pendingSent, pendingReceived] = await Promise.all([
-    db
-      .select({ id: partnerships.id })
-      .from(partnerships)
-      .where(
-        or(eq(partnerships.userAId, userId), eq(partnerships.userBId, userId))
-      ),
-    db
-      .select({ id: partnershipRequests.id })
-      .from(partnershipRequests)
-      .where(
-        and(
-          eq(partnershipRequests.requesterId, userId),
-          eq(partnershipRequests.status, "pending")
-        )
-      ),
-    db
-      .select({ id: partnershipRequests.id })
-      .from(partnershipRequests)
-      .where(
-        and(
-          eq(partnershipRequests.recipientId, userId),
-          eq(partnershipRequests.status, "pending")
-        )
-      ),
-  ]);
-  return {
-    active: active.length,
-    pending: pendingSent.length + pendingReceived.length,
-  };
+  const pairs = await db.select().from(partnerships).where(or(eq(partnerships.userAId, userId), eq(partnerships.userBId, userId)));
+  if (!pairs.length) return [];
+  const rooms = await db.select().from(teams).where(inArray(teams.partnershipId, pairs.map(row => row.id)));
+  if (!rooms.length) return [];
+  const members = await db.select({ teamId: teamMembers.teamId, userId: teamMembers.userId, email: users.email })
+    .from(teamMembers).innerJoin(users, eq(teamMembers.userId, users.id)).where(inArray(teamMembers.teamId, rooms.map(row => row.id)));
+  return pairs.filter(pair => rooms.some(room => room.partnershipId === pair.id &&
+    [pair.userAId, pair.userBId].every(id => members.some(member => member.teamId === room.id && member.userId === id && Boolean(member.email)))));
+}
+async function pendingPartnershipsWithDb(
+  db: DbTransaction | NonNullable<Awaited<ReturnType<typeof getDb>>>, userId: number
+) {
+  const rows = await db.select().from(partnershipRequests).where(and(eq(partnershipRequests.status, "pending"),
+    or(eq(partnershipRequests.requesterId, userId), eq(partnershipRequests.recipientId, userId))));
+  if (!rows.length) return [];
+  const ids = [...new Set(rows.flatMap(row => [row.requesterId, row.recipientId]))];
+  const participants = await db.select({ id: users.id, email: users.email }).from(users).where(inArray(users.id, ids));
+  const activeIds = new Set(participants.filter(row => row.email).map(row => row.id));
+  const blocked = await getBlockedUserIds(userId, db);
+  return rows.filter(row => activeIds.has(row.requesterId) && activeIds.has(row.recipientId) &&
+    !blocked.has(row.requesterId === userId ? row.recipientId : row.requesterId));
+}
+async function partnershipUsageWithDb(
+  db: DbTransaction | NonNullable<Awaited<ReturnType<typeof getDb>>>, userId: number
+) {
+  const [active, pending] = await Promise.all([activePartnershipsWithDb(db, userId), pendingPartnershipsWithDb(db, userId)]);
+  return { active: active.length, pending: pending.length };
 }
 export async function requestPartnership(
   requesterId: number,
@@ -3187,24 +3314,8 @@ export async function requestPartnership(
   return db.transaction(async tx => {
     const participants = await lockUserPair(tx, requesterId, recipientId);
     await assertNotBlockedWithDb(tx, requesterId, recipientId);
-    const existing = (
-      await tx
-        .select({ id: partnerships.id })
-        .from(partnerships)
-        .where(
-          or(
-            and(
-              eq(partnerships.userAId, requesterId),
-              eq(partnerships.userBId, recipientId)
-            ),
-            and(
-              eq(partnerships.userAId, recipientId),
-              eq(partnerships.userBId, requesterId)
-            )
-          )
-        )
-        .limit(1)
-    )[0];
+    const existing = (await activePartnershipsWithDb(tx, requesterId)).some(pair =>
+      (pair.userAId === requesterId && pair.userBId === recipientId) || (pair.userAId === recipientId && pair.userBId === requesterId));
     if (existing) throw new Error("PARTNERSHIP_EXISTS");
     const pending = (
       await tx
@@ -3272,7 +3383,7 @@ export async function requestPartnership(
 }
 export async function listPartnershipRequests(userId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const received = await db
     .select({ request: partnershipRequests, requester: users })
     .from(partnershipRequests)
@@ -3284,14 +3395,15 @@ export async function listPartnershipRequests(userId: number) {
       )
     )
     .orderBy(desc(partnershipRequests.createdAt));
-  return received.map(row => ({
+  const allowed = new Set((await pendingPartnershipsWithDb(db, userId)).map(row => row.id));
+  return received.filter(row => allowed.has(row.request.id)).map(row => ({
     ...row.request,
     requesterName: row.requester.name || "SKY student",
   }));
 }
 export async function listSentPartnershipRequests(userId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const sent = await db
     .select({ request: partnershipRequests, recipient: users })
     .from(partnershipRequests)
@@ -3303,7 +3415,8 @@ export async function listSentPartnershipRequests(userId: number) {
       )
     )
     .orderBy(desc(partnershipRequests.createdAt));
-  return sent.map(row => ({
+  const allowed = new Set((await pendingPartnershipsWithDb(db, userId)).map(row => row.id));
+  return sent.filter(row => allowed.has(row.request.id)).map(row => ({
     ...row.request,
     recipientName: row.recipient.name || "SKY student",
   }));
@@ -3325,6 +3438,34 @@ export async function cancelPartnershipRequest(
       )
     );
   return { changed: Number(result[0].affectedRows || 0) > 0 };
+}
+function boundedTeamName(a?: string | null, b?: string | null) {
+  // Bound UTF-16 units too, without splitting a surrogate pair. Keep both names.
+  const shorten = (name?: string | null) => {
+    let result = "";
+    for (const point of name || "Researcher") { if (result.length + point.length > 78) break; result += point; }
+    return result;
+  };
+  return `${shorten(a)} + ${shorten(b)}`;
+}
+export async function leaveTeam(userId: number, teamId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const room = (await db.select().from(teams).where(eq(teams.id, teamId)).limit(1))[0];
+  if (!room) throw new Error("TEAM_ACCESS_DENIED");
+  const pair = (await db.select().from(partnerships).where(eq(partnerships.id, room.partnershipId)).limit(1))[0];
+  return db.transaction(async tx => {
+    // Same ascending user locks as acceptance and final AI persistence.
+    const participants = await lockUsers(tx, pair ? [userId, pair.userAId, pair.userBId] : [userId]);
+    if (!participants.get(userId)?.email) throw new Error("USER_NOT_FOUND");
+    const member = (await tx.select({ id: teamMembers.id }).from(teamMembers)
+      .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId))).limit(1).for("update"))[0];
+    if (!member) throw new Error("TEAM_ACCESS_DENIED");
+    await tx.delete(teamMembers).where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId)));
+    // No ended status exists. Historical rows/room/messages remain; active checks
+    // require both original users' active memberships. Re-partnering creates a NEW room.
+    return { left: true as const };
+  });
 }
 export async function acceptPartnership(userId: number, requestId: number) {
   const db = await getDb();
@@ -3362,24 +3503,8 @@ export async function acceptPartnership(userId: number, requestId: number) {
     if (!request) throw new Error("PARTNERSHIP_REQUEST_NOT_FOUND");
     if (request.requesterId !== initial.requesterId)
       throw new Error("PARTNERSHIP_REQUEST_NOT_FOUND");
-    const existing = (
-      await tx
-        .select({ id: partnerships.id })
-        .from(partnerships)
-        .where(
-          or(
-            and(
-              eq(partnerships.userAId, request.requesterId),
-              eq(partnerships.userBId, userId)
-            ),
-            and(
-              eq(partnerships.userAId, userId),
-              eq(partnerships.userBId, request.requesterId)
-            )
-          )
-        )
-        .limit(1)
-    )[0];
+    const existing = (await activePartnershipsWithDb(tx, request.requesterId)).some(pair =>
+      (pair.userAId === request.requesterId && pair.userBId === userId) || (pair.userAId === userId && pair.userBId === request.requesterId));
     if (existing) throw new Error("PARTNERSHIP_EXISTS");
     for (const id of [request.requesterId, userId]) {
       const usage = await partnershipUsageWithDb(tx, id);
@@ -3415,7 +3540,7 @@ export async function acceptPartnership(userId: number, requestId: number) {
       .values({
         partnershipId,
         createdById: userId,
-        name: `${requester?.name || "Researcher"} + ${recipient?.name || "Researcher"}`,
+        name: boundedTeamName(requester?.name, recipient?.name),
       });
     const teamId = Number(teamResult[0].insertId);
     await tx.insert(teamMembers).values([
@@ -3452,7 +3577,7 @@ export async function rejectPartnership(userId: number, requestId: number) {
 }
 export async function listTeams(userId: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   const rows = await db
     .select({ team: teams })
     .from(teamMembers)
@@ -3463,7 +3588,7 @@ export async function listTeams(userId: number) {
 }
 export async function isTeamMember(userId: number, teamId: number) {
   const db = await getDb();
-  if (!db) return false;
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   return Boolean(
     (
       await db
@@ -3482,14 +3607,14 @@ async function teamAccessState(
   teamId: number
 ) {
   const members = await db
-    .select({ id: users.id, consent: users.aiProcessingConsent })
+    .select({ id: users.id, email: users.email, consent: users.aiProcessingConsent })
     .from(teamMembers)
     .innerJoin(users, eq(teamMembers.userId, users.id))
     .where(eq(teamMembers.teamId, teamId));
-  if (!members.some(row => row.id === userId))
+  if (!members.some(row => row.id === userId && row.email))
     throw new Error("TEAM_ACCESS_DENIED");
   const historical = await db
-    .select({ id: users.id, consent: users.aiProcessingConsent })
+    .select({ id: users.id, email: users.email, consent: users.aiProcessingConsent })
     .from(teamConciergeMessages)
     .innerJoin(users, eq(teamConciergeMessages.userId, users.id))
     .where(eq(teamConciergeMessages.teamId, teamId));
@@ -3500,7 +3625,7 @@ async function teamAccessState(
     if (id !== userId) await assertNotBlockedWithDb(db, userId, id);
   return {
     allConsented:
-      members.length > 0 &&
+      members.length === 2 && members.every(row => row.email) &&
       [...participants.values()].every(row => row.consent),
     memberCount: members.length,
     consentingCount: members.filter(row => row.consent).length,
@@ -3517,19 +3642,31 @@ export async function assertTeamAccess(
   options: { requireConsent?: boolean } = {}
 ) {
   const status = await getTeamConsentStatus(userId, teamId);
+  if (options.requireConsent && status.memberCount !== 2) throw new Error("TEAM_TWO_MEMBERS_REQUIRED");
   if (options.requireConsent && !status.allConsented)
     throw new Error("TEAM_AI_CONSENT_REQUIRED");
 }
 export async function listTeamMessages(teamId: number, userId?: number) {
   const db = await getDb();
-  if (!db) return [];
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
   if (userId !== undefined) await assertTeamAccess(userId, teamId);
-  return db
-    .select({ message: teamConciergeMessages, user: PUBLIC_USER_PROJECTION })
+  const rows = await db
+    .select({ message: teamConciergeMessages, user: INTERNAL_USER_PROJECTION })
     .from(teamConciergeMessages)
     .innerJoin(users, eq(teamConciergeMessages.userId, users.id))
     .where(eq(teamConciergeMessages.teamId, teamId))
     .orderBy(teamConciergeMessages.createdAt);
+  return rows.map(row => ({ ...row, user: publicIdentity(row.user) }));
+}
+export async function listTeamInferenceHistory(userId: number, teamId: number, limit = 8) {
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  await assertTeamAccess(userId, teamId, { requireConsent: true });
+  const page = pageBounds({ limit }, 8);
+  const rows = await db.select({ role: teamConciergeMessages.role, content: teamConciergeMessages.content, userId: teamConciergeMessages.userId })
+    .from(teamConciergeMessages).where(eq(teamConciergeMessages.teamId, teamId))
+    .orderBy(desc(teamConciergeMessages.createdAt), desc(teamConciergeMessages.id)).limit(page.limit);
+  return rows.reverse();
 }
 export async function addTeamConciergeTurn(
   teamId: number,
@@ -3560,7 +3697,9 @@ export async function addTeamConciergeTurn(
           .where(eq(users.id, id))
           .limit(1)
           .for("update");
-      if (!(await teamAccessState(tx, userId, teamId)).allConsented)
+      const status = await teamAccessState(tx, userId, teamId);
+      if (status.memberCount !== 2) throw new Error("TEAM_TWO_MEMBERS_REQUIRED");
+      if (!status.allConsented)
         throw new Error("TEAM_AI_CONSENT_REQUIRED");
       await tx.insert(teamConciergeMessages).values([
         { teamId, userId, role: "user", content: userText },

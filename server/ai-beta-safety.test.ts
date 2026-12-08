@@ -267,7 +267,7 @@ describe("beta Qwen response and resource safety", () => {
     expect(fetch).not.toHaveBeenCalled();
     await ai.conciergeReply(
       Array.from({ length: 10 }, (_, i) => ({
-        role: "user" as const,
+        role: i % 2 ? "assistant" as const : "user" as const,
         content: `My turn ${i}`,
       })),
       "My question"

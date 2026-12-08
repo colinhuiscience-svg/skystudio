@@ -12,12 +12,14 @@ function referenceSegments(
   marks: TextMark[],
   selected = ""
 ): MarkedSegment[] {
-  const foldedText = text.toLowerCase();
+  // Independent oracle: normalize both sigma lowercase forms consistently.
+  const fold = (value: string) => value.toLowerCase().replace(/ς/g, "σ");
+  const foldedText = fold(text);
   const boundaries = new Map<number, number>([[0, 0]]);
   for (let offset = 0; offset < text.length; ) {
     const codePoint = text.codePointAt(offset)!;
     offset += codePoint > 0xffff ? 2 : 1;
-    boundaries.set(text.slice(0, offset).toLowerCase().length, offset);
+    boundaries.set(fold(text.slice(0, offset)).length, offset);
   }
   const ranges: Array<{
     start: number;
@@ -33,7 +35,7 @@ function referenceSegments(
     });
   }
   for (const item of items) {
-    const quote = item.mark.quote.trim().toLowerCase();
+    const quote = fold(item.mark.quote.trim());
     if (!quote) continue;
     let position = 0;
     while (position < foldedText.length) {

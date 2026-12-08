@@ -187,19 +187,25 @@ export async function signupWithEmail(
 ) {
   const email = normalizeEmail(input.email);
   throttleRequest("signup", req, email);
-  const existing = await db.getUserByEmail(email);
-  if (existing)
-    throw new Error(
-      existing.emailVerifiedAt
-        ? "EMAIL_ALREADY_REGISTERED"
-        : "EMAIL_PENDING_VERIFICATION"
-    );
   const config = emailConfiguration(req);
   const beta = (await getPhase()) === "beta";
   if (beta) {
     if (!input.betaCode) throw new Error("BETA_CODE_REQUIRED");
     // Read-only early feedback; the DB helper repeats the check under its claim lock.
     await validateUnusedBetaCode(input.betaCode);
+  }
+  // Anonymous acknowledgement is identical for existing pending/verified accounts
+  // and a normally completed signup. It does not prove delivery or account state.
+  const acknowledgement = {
+    email,
+    beta,
+    verificationRequired: true as const,
+    emailSent: true,
+  };
+  try {
+    if (await db.getUserByEmail(email)) return acknowledgement;
+  } catch {
+    throw new Error("ACCOUNT_CREATE_FAILED");
   }
   const now = new Date();
   let userId: number;
@@ -224,12 +230,12 @@ export async function signupWithEmail(
       "code" in error &&
       error.code === "ER_DUP_ENTRY"
     )
-      throw new Error("EMAIL_ALREADY_REGISTERED");
+      return acknowledgement;
     const message = error instanceof Error ? error.message : "";
+    if (message === "EMAIL_ALREADY_REGISTERED") return acknowledgement;
     if (
       [
         "BETA_CODE_INVALID_OR_USED",
-        "EMAIL_ALREADY_REGISTERED",
         "BETA_CLOSED",
         "BETA_CODE_REQUIRED",
       ].includes(message)
@@ -239,14 +245,14 @@ export async function signupWithEmail(
       throw new Error("BETA_CODE_REQUIRED");
     throw new Error("ACCOUNT_CREATE_FAILED");
   }
-  const rawToken = randomBytes(32).toString("hex");
-  await db.createEmailVerificationToken(
-    userId,
-    hashToken(rawToken),
-    new Date(Date.now() + VERIFICATION_TTL_MS)
-  );
   let emailSent = false;
   try {
+    const rawToken = randomBytes(32).toString("hex");
+    await db.createEmailVerificationToken(
+      userId,
+      hashToken(rawToken),
+      new Date(Date.now() + VERIFICATION_TTL_MS)
+    );
     await sendVerificationEmail(
       config,
       email,
@@ -254,8 +260,9 @@ export async function signupWithEmail(
     );
     emailSent = true;
   } catch {
-    // Keep the account and consumed invite pending. Resend can recover delivery;
+    // Account creation has committed. Resend can recover token issuance/delivery;
     // neither an invite nor a failed mail service proves control of this address.
+    // Keep the account and consumed invite; never expose token-store exceptions.
   }
   return { email, beta, verificationRequired: true as const, emailSent };
 }
@@ -269,23 +276,24 @@ export async function resendVerificationEmail(
   // Validate configuration before lookup so infrastructure failure is not tied to
   // account existence. The normal response remains deliberately generic.
   const config = emailConfiguration(req);
-  const user = await db.getUserByEmail(email);
-  if (!user || user.emailVerifiedAt || !user.passwordHash)
-    return { sent: true };
-  const rawToken = randomBytes(32).toString("hex");
-  await db.createEmailVerificationToken(
-    user.id,
-    hashToken(rawToken),
-    new Date(Date.now() + VERIFICATION_TTL_MS)
-  );
   try {
+    const user = await db.getUserByEmail(email);
+    if (!user || user.emailVerifiedAt || !user.passwordHash)
+      return { sent: true };
+    const rawToken = randomBytes(32).toString("hex");
+    await db.createEmailVerificationToken(
+      user.id,
+      hashToken(rawToken),
+      new Date(Date.now() + VERIFICATION_TTL_MS)
+    );
     await sendVerificationEmail(
       config,
       email,
       `${config.origin}/verify-email?token=${encodeURIComponent(rawToken)}`
     );
   } catch {
-    /* Generic acknowledgement avoids account enumeration via provider failures. */
+    // Lookup, issuance (including verification races), and delivery all acknowledge
+    // generically. Never expose SQL, token hashes, credentials or provider errors.
   }
   return { sent: true };
 }
@@ -332,35 +340,47 @@ export async function loginWithEmail(
 }
 
 export async function verifyEmail(rawToken: string) {
-  const token = await db.getActiveEmailVerificationToken(hashToken(rawToken));
-  if (!token || token.expiresAt.getTime() <= Date.now())
-    throw new Error("VERIFICATION_LINK_EXPIRED");
-  const user = await db.markEmailVerified(token.userId, token.id);
-  if (!user) throw new Error("USER_NOT_FOUND");
-  return { email: user.email };
+  try {
+    const token = await db.getActiveEmailVerificationToken(hashToken(rawToken));
+    if (!token || token.expiresAt.getTime() <= Date.now())
+      throw new Error("VERIFICATION_LINK_EXPIRED");
+    const user = await db.markEmailVerified(token.userId, token.id);
+    if (!user) throw new Error("VERIFICATION_LINK_INVALID");
+    return { email: user.email };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (
+      ["VERIFICATION_LINK_EXPIRED", "VERIFICATION_LINK_INVALID", "VERIFICATION_LINK_USED"].includes(message)
+    )
+      throw new Error(message);
+    // The store must throw on unavailable lookup rather than return no token.
+    // Unknown internal/transport errors remain retryable without exposing details.
+    throw new Error("VERIFICATION_SERVICE_UNAVAILABLE");
+  }
 }
 
 export async function requestPasswordReset(req: Request, emailInput: string) {
   const email = normalizeEmail(emailInput);
   throttleRequest("reset", req, email);
   const config = emailConfiguration(req);
-  const user = await db.getUserByEmail(email);
-  if (user?.passwordHash) {
-    const rawToken = randomBytes(32).toString("hex");
-    await db.createPasswordResetToken(
-      user.id,
-      hashToken(rawToken),
-      new Date(Date.now() + 60 * 60 * 1000)
-    );
-    try {
+  try {
+    const user = await db.getUserByEmail(email);
+    if (user?.passwordHash) {
+      const rawToken = randomBytes(32).toString("hex");
+      await db.createPasswordResetToken(
+        user.id,
+        hashToken(rawToken),
+        new Date(Date.now() + 60 * 60 * 1000)
+      );
       await sendResetEmail(
         config,
         email,
         `${config.origin}/auth?reset=${encodeURIComponent(rawToken)}`
       );
-    } catch {
-      /* Generic acknowledgement; no credential or provider details. */
     }
+  } catch {
+    // Include lookup and token issuance in the same generic recovery boundary.
+    // Issuance transactions still roll back their own prior-token invalidation.
   }
   return { sent: true };
 }

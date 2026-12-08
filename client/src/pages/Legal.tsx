@@ -92,7 +92,8 @@ const sections: Record<
 };
 
 export default function Legal({ section = "terms" }: { section?: string }) {
-  const page = sections[section] || sections.terms;
+  const resolvedSection = Object.hasOwn(sections, section) ? section : "terms";
+  const page = sections[resolvedSection];
   return (
     <main className="utility-screen utility-legal legal-page">
       <div className="legal-shell">
@@ -117,7 +118,7 @@ export default function Legal({ section = "terms" }: { section?: string }) {
             <Link
               key={key}
               href={`/legal/${key}`}
-              className={key === section ? "active" : ""}
+              className={key === resolvedSection ? "active" : ""}
             >
               {value.title}
             </Link>

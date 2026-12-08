@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { formatAiError } from "@/lib/aiErrors";
 import { markedSegments } from "@/lib/annotatedText";
+import { canAttemptAiCredit } from "@shared/aiAllowance";
 
 type Paper = {
   id?: number;
@@ -29,6 +30,7 @@ type Paper = {
   year: number | null;
   url: string;
   pdfUrl: string | null;
+  unavailableSources?: ("arxiv" | "pubmed")[];
 };
 type Annotation = {
   id: number;
@@ -101,7 +103,9 @@ const sameMarkInput = (a: MarkInput, b: MarkInput) =>
   a.style === b.style &&
   a.note === b.note;
 type Props = {
-  user: { aiProcessingConsent?: boolean; aiCredits?: number };
+  user: Parameters<typeof canAttemptAiCredit>[0] & {
+    aiProcessingConsent?: boolean;
+  };
   showToast: (text: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
 };
@@ -112,12 +116,35 @@ const paperKey = (paper: Paper | null) =>
 function safeSourceUrl(value?: string | null) {
   try {
     const url = new URL(value || "");
-    return url.protocol === "https:" && !url.username && !url.password
-      ? url.href
-      : undefined;
+    if (url.username || url.password) return undefined;
+    // Display-only repair for saved HTTP arXiv records. Never broaden the
+    // HTTPS-only guard to arbitrary hosts, ports or non-paper paths.
+    if (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      (url.hostname === "arxiv.org" || url.hostname === "www.arxiv.org") &&
+      !url.port &&
+      /^\/(?:abs|pdf)\/(?:\d{4}\.\d{4,5}|[a-z.-]+\/\d{7})(?:v\d+)?(?:\.pdf)?$/i.test(
+        url.pathname
+      )
+    ) {
+      url.protocol = "https:";
+      url.hostname = "arxiv.org";
+    }
+    return url.protocol === "https:" ? url.href : undefined;
   } catch {
     return undefined;
   }
+}
+
+function capSelection(text: string) {
+  let end = Math.min(text.length, 5000);
+  if (
+    end < text.length &&
+    /[\uD800-\uDBFF]/.test(text[end - 1]) &&
+    /[\uDC00-\uDFFF]/.test(text[end])
+  )
+    end--;
+  return text.slice(0, end);
 }
 
 export default function ResearchDesk({
@@ -167,11 +194,15 @@ export default function ResearchDesk({
   const utils = trpc.useUtils();
   const alive = useRef(true);
   const tutorContextVersion = useRef(0);
+  const speechContextVersion = useRef(0);
+  const citationContextVersion = useRef(0);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
       tutorContextVersion.current++;
+      speechContextVersion.current++;
+      citationContextVersion.current++;
     };
   }, []);
   const search = trpc.research.search.useQuery(
@@ -285,6 +316,20 @@ export default function ResearchDesk({
   const saveNote = trpc.research.saveNoteConditional.useMutation();
   const tutor = trpc.research.tutor.useMutation();
   const papers = useMemo(() => (search.data || []) as Paper[], [search.data]);
+  // Warning metadata stays on result objects so the legacy array RPC remains
+  // serializable and compatible. Empty partial searches fail recoverably.
+  const unavailableSources = Array.from(
+    new Set(
+      papers.flatMap(paper =>
+        Array.isArray(paper.unavailableSources)
+          ? paper.unavailableSources.filter(
+              item => item === "arxiv" || item === "pubmed"
+            )
+          : []
+      )
+    )
+  );
+  const canAttemptTutor = canAttemptAiCredit(user);
   const retryReady = annotationRetryReady.isSuccess
     ? retryCapability(annotationRetryReady.data)
     : null;
@@ -308,6 +353,10 @@ export default function ResearchDesk({
   const deferManySegments =
     !showAllMarkSegments && markedAbstract.length > 3000;
   const activeKey = paperKey(active);
+  const canExportNotes =
+    Boolean(active) &&
+    (noteDrafts.current.has(activeKey) ||
+      (noteReadyKey === activeKey && loadedNote !== undefined));
   const lastRemoved = removedMarks.current.get(activeKey) || null;
   const pendingDelete = pendingDeletions.current.get(activeKey);
   const pendingRestore = restoreOperations.current.get(activeKey);
@@ -389,12 +438,15 @@ export default function ResearchDesk({
   }, [dirty, onDirtyChange]);
   useEffect(
     () => () => {
+      speechContextVersion.current++;
       window.speechSynthesis?.cancel();
       onDirtyChange?.(false);
     },
     []
   );
   const openPaper = (paper: Paper) => {
+    speechContextVersion.current++;
+    citationContextVersion.current++;
     window.speechSynthesis?.cancel();
     setIsReading(false);
     setCitationCopied(false);
@@ -522,7 +574,12 @@ export default function ResearchDesk({
       if (noteDrafts.current.get(key) === content)
         noteDrafts.current.delete(key);
       updateDirty();
-      void savedNote.refetch();
+      // A captured observer can now point at another paper. Reconcile only
+      // this validated saved snapshot under its captured query key.
+      utils.research.noteForEdit.setData(
+        { paperId },
+        { exists: true, content }
+      );
       showToast("Notes saved. New edits, if any, remain unsaved.");
     } catch (error) {
       if (String(error).includes("NOTE_CONFLICT")) {
@@ -538,6 +595,7 @@ export default function ResearchDesk({
     }
   };
   const downloadNotes = () => {
+    if (!canExportNotes) return;
     const blob = new Blob(
       [
         `# ${active?.title || "Source notes"}\n\nSource: ${active?.url || ""}\n\n${notes}\n`,
@@ -562,7 +620,7 @@ export default function ResearchDesk({
       const text = selection.toString().trim();
       if (text) {
         tutorContextVersion.current++;
-        updateAnnotationDraft({ quote: text.slice(0, 5000) });
+        updateAnnotationDraft({ quote: capSelection(text) });
         setTutorAnswer("");
       }
     }
@@ -591,6 +649,8 @@ export default function ResearchDesk({
       ) {
         annotationDrafts.current.delete(key);
         if (alive.current && paperKey(activeRef.current) === key) {
+          tutorContextVersion.current++;
+          setTutorAnswer("");
           setQuote("");
           setAnnotationNote("");
         }
@@ -821,7 +881,7 @@ export default function ResearchDesk({
       !quote.trim() ||
       !tutorQuestion.trim() ||
       !user.aiProcessingConsent ||
-      (user.aiCredits ?? 0) < 1
+      !canAttemptTutor
     )
       return;
     const key = paperKey(active);
@@ -852,6 +912,7 @@ export default function ResearchDesk({
   const toggleReadAloud = () => {
     if (!active) return;
     if (isReading) {
+      speechContextVersion.current++;
       window.speechSynthesis?.cancel();
       setIsReading(false);
       return;
@@ -863,24 +924,37 @@ export default function ResearchDesk({
     const utterance = new SpeechSynthesisUtterance(
       active.abstract || "No abstract was returned by this source."
     );
+    const version = ++speechContextVersion.current;
     utterance.rate = 0.96;
-    utterance.onend = () => setIsReading(false);
-    utterance.onerror = () => setIsReading(false);
-    window.speechSynthesis.speak(utterance);
+    const complete = () => {
+      if (alive.current && speechContextVersion.current === version)
+        setIsReading(false);
+    };
+    utterance.onend = complete;
+    utterance.onerror = complete;
     setIsReading(true);
+    window.speechSynthesis.speak(utterance);
   };
   const copyCitation = async () => {
     if (!active) return;
+    const key = paperKey(active);
+    const version = ++citationContextVersion.current;
+    const isCurrent = () =>
+      alive.current &&
+      paperKey(activeRef.current) === key &&
+      citationContextVersion.current === version;
     try {
       await navigator.clipboard.writeText(
         `${active.authors || "Unknown author"} (${active.year || "n.d."}). ${active.title}. ${active.source}. ${active.url}`
       );
+      if (!isCurrent()) return;
       setCitationCopied(true);
       showToast(
         "Citation copied. Check the source's required citation format."
       );
     } catch {
-      showToast("Clipboard unavailable. Copy details from the source link.");
+      if (isCurrent())
+        showToast("Clipboard unavailable. Copy details from the source link.");
     }
   };
 
@@ -949,6 +1023,22 @@ export default function ResearchDesk({
             </p>
           )}
           {search.isFetching && <p role="status">Searching sources…</p>}
+          {submitted && unavailableSources.length > 0 && (
+            <p role="alert">
+              Partial results:{" "}
+              {unavailableSources
+                .map(item => (item === "arxiv" ? "ArXiv" : "PubMed"))
+                .join(" and ")}{" "}
+              could not be searched. These results are from the available
+              source.{" "}
+              <button
+                className="sky-quiet-btn"
+                onClick={() => search.refetch()}
+              >
+                Retry unavailable sources
+              </button>
+            </p>
+          )}
           {submitted && search.isError && (
             <p role="alert">
               Sources could not be loaded.{" "}
@@ -1183,7 +1273,11 @@ export default function ResearchDesk({
                   <Save size={14} />{" "}
                   {saveNote.isPending ? "Saving…" : "Save notes"}
                 </button>
-                <button className="sky-quiet-btn" onClick={downloadNotes}>
+                <button
+                  className="sky-quiet-btn"
+                  onClick={downloadNotes}
+                  disabled={!canExportNotes}
+                >
                   <Download size={14} /> Copy as file
                 </button>
               </div>
@@ -1697,7 +1791,7 @@ export default function ResearchDesk({
                   !tutorQuestion.trim() ||
                   tutor.isPending ||
                   !user.aiProcessingConsent ||
-                  (user.aiCredits ?? 0) < 1
+                  !canAttemptTutor
                 }
               >
                 <ConciergeBell size={14} />{" "}
@@ -1712,7 +1806,7 @@ export default function ResearchDesk({
               <p className="sky-muted research-ai-note">
                 {!user.aiProcessingConsent
                   ? "Enable AI consent in Profile before using Qwen."
-                  : (user.aiCredits ?? 0) < 1
+                  : !canAttemptTutor
                     ? "No AI credits remain. Manual source reading and notes are still available."
                     : "One credit per successful answer. Qwen availability is separate; outputs may be inaccurate."}
               </p>

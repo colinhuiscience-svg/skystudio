@@ -134,7 +134,13 @@ export async function redeemBetaCode(userId: number, rawCode: string) {
     if (invite.usedBy != null || invite.usedAt != null)
       throw new Error("BETA_CODE_INVALID_OR_USED");
     const until = new Date();
+    // Preserve the local calendar-month anniversary without overflowing a short
+    // target month (January 31 must not become March 3).
+    const day = until.getDate();
+    until.setDate(1);
     until.setMonth(until.getMonth() + 1);
+    const lastDay = new Date(until.getFullYear(), until.getMonth() + 1, 0).getDate();
+    until.setDate(Math.min(day, lastDay));
     const claimed = await tx
       .update(betaInvites)
       .set({ usedBy: userId, usedAt: new Date() })
@@ -227,6 +233,13 @@ export async function signOwnerSession(res: Response, req: Request) {
     maxAge: 1000 * 60 * 60 * 12,
   });
   return { success: true };
+}
+
+export function clearOwnerSession(res: Response, req: Request) {
+  // Cookie identity/options must match issuance. Express clearCookie supplies
+  // expiry itself; maxAge would override it and is deliberately omitted.
+  res.clearCookie(OWNER_COOKIE, getSessionCookieOptions(req));
+  return { success: true } as const;
 }
 
 export async function isOwnerRequest(req: Request) {

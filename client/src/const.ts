@@ -2,6 +2,26 @@ import { OAUTH_STATE_COOKIE, encodeOAuthState } from "@shared/const";
 
 export { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
 
+/** Application sessions use email auth. OAuth remains a separate explicit flow. */
+export const startEmailLogin = (): boolean => {
+  if (typeof window === "undefined") return false;
+  if (window.location.pathname.replace(/\/+$/, "") === "/auth") return true;
+
+  // Existing Composer/Paper Desk guards expose dirty work through beforeunload.
+  // A synthetic dispatch checks them without opening a browser unload prompt.
+  // Other owners may join the cancellable local event for unsaved dialog work.
+  const navigation = new Event("sky:before-auth-navigation", { cancelable: true });
+  const unload = new Event("beforeunload", { cancelable: true });
+  const localAllowed = window.dispatchEvent(navigation);
+  const unloadAllowed = window.dispatchEvent(unload);
+  if (!localAllowed || !unloadAllowed || navigation.defaultPrevented || unload.defaultPrevented) {
+    window.dispatchEvent(new CustomEvent("sky:auth-required", { detail: { reason: "session-expired", unsavedWork: true } }));
+    return false; // retain in-memory work; save/download before explicit sign-in
+  }
+  window.location.assign("/auth");
+  return true;
+};
+
 // Start the Manus OAuth login. Call this from an event handler or effect at the
 // moment you want to navigate, e.g. `onClick={() => startLogin()}`.
 //

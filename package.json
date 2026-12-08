@@ -10,6 +10,7 @@
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "test": "vitest run",
+    "test:audit": "node scripts/audit-regressions.mjs",
     "test:contrast": "node scripts/dark-mode-contrast.mjs",
     "load:smoke": "node scripts/load-smoke.mjs",
     "db:push": "drizzle-kit generate && drizzle-kit migrate",

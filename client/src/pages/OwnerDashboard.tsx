@@ -10,6 +10,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { useQueryClient } from "@tanstack/react-query";
+import { getQueryKey } from "@trpc/react-query";
 
 type Phase = "beta" | "public";
 type QueueName = "focuses" | "feedback" | "appeals" | "reports" | "blockers";
@@ -124,7 +126,7 @@ export function OwnerDecision({
 }: {
   itemKey: string;
   options: DecisionOption[];
-  onDecision: (value: string, reason: string) => Promise<void>;
+  onDecision: (value: string, reason: string) => Promise<void | boolean>;
   disabled?: boolean;
   maxLength?: number;
   note?: string;
@@ -133,6 +135,12 @@ export function OwnerDecision({
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [stagedDecision, setStagedDecision] = useState<
+    | {
+        run: typeof onDecision;
+      }
+    | undefined
+  >();
   const selected = options.find(option => option.value === choice);
   const reasonLimit = selected?.maxLength ?? maxLength;
   const reasonId = `owner-reason-${itemKey}`;
@@ -154,6 +162,8 @@ export function OwnerDecision({
             onClick={() => {
               setChoice(option.value);
               setError("");
+              // Bind confirmation to the evidence displayed when the action was chosen.
+              setStagedDecision({ run: onDecision });
             }}
           >
             {option.label}
@@ -174,9 +184,19 @@ export function OwnerDecision({
             setPending(true);
             setError("");
             try {
-              await onDecision(choice, reason.trim());
+              const changed = await (stagedDecision?.run ?? onDecision)(
+                choice,
+                reason.trim()
+              );
+              if (changed === false) {
+                setError(
+                  "No decision change was confirmed. Your note is kept here. Review the refreshed item before choosing an action again."
+                );
+                return;
+              }
               setChoice("");
               setReason("");
+              setStagedDecision(undefined);
             } catch (failure) {
               setError(
                 ownerActionError(
@@ -232,6 +252,7 @@ export function OwnerDecision({
               onClick={() => {
                 setChoice("");
                 setError("");
+                setStagedDecision(undefined);
               }}
             >
               Cancel
@@ -285,7 +306,6 @@ const ownerUiCss = `
 
 export default function OwnerDashboard() {
   const status = trpc.owner.status.useQuery(undefined, { retry: false });
-  const ownerEnabled = Boolean(status.data?.owner) && !status.isError;
   const [days, setDays] = useState(30);
   const [code, setCode] = useState("");
   const [accessMessage, setAccessMessage] = useState("");
@@ -297,6 +317,13 @@ export default function OwnerDashboard() {
   const [phaseConfirmation, setPhaseConfirmation] = useState("");
   const [phaseAcknowledged, setPhaseAcknowledged] = useState(false);
   const [phaseError, setPhaseError] = useState("");
+  const [locallyLocked, setLocallyLocked] = useState(false);
+  const [activeOffset, setActiveOffset] = useState(0);
+  const [closedOffset, setClosedOffset] = useState(0);
+  const [lockError, setLockError] = useState("");
+  const queryClient = useQueryClient();
+  const ownerEnabled =
+    Boolean(status.data?.owner) && !status.isError && !locallyLocked;
   const analytics = trpc.owner.analytics.useQuery(
     { days },
     { enabled: ownerEnabled, retry: false }
@@ -309,12 +336,22 @@ export default function OwnerDashboard() {
     enabled: ownerEnabled,
     retry: false,
   });
+  const activeReportsPage = trpc.owner.reportsPage.useQuery(
+    { status: "open", limit: 100, offset: activeOffset },
+    { enabled: ownerEnabled, retry: false }
+  );
+  const closedReportsPage = trpc.owner.reportsPage.useQuery(
+    { status: "closed", limit: 100, offset: closedOffset },
+    { enabled: ownerEnabled && includeClosed, retry: false }
+  );
   const unlock = trpc.owner.unlock.useMutation({
     onSuccess: async () => {
       setCode("");
+      setLocallyLocked(false);
       await status.refetch();
     },
   });
+  const lock = trpc.owner.lock.useMutation();
   const reviewFeedback = trpc.owner.reviewFeedback.useMutation();
   const reviewFocus = trpc.owner.reviewFocus.useMutation();
   const resolveReport = trpc.owner.resolveReport.useMutation();
@@ -329,11 +366,71 @@ export default function OwnerDashboard() {
     triageBlocker,
     setPhase,
   ];
-  const accessDenied = [analytics, activation, queues, ...mutations].some(
-    item => item.isError && isOwnerAccessError(item.error?.message)
-  );
+  const accessDenied = [
+    analytics,
+    activation,
+    queues,
+    activeReportsPage,
+    ...(includeClosed ? [closedReportsPage] : []),
+    ...mutations,
+  ].some(item => item.isError && isOwnerAccessError(item.error?.message));
   const reviewBusy =
-    mutations.some(item => item.isPending) || queues.isFetching;
+    lock.isPending ||
+    mutations.some(item => item.isPending) ||
+    queues.isFetching ||
+    activeReportsPage.isFetching ||
+    (includeClosed && closedReportsPage.isFetching);
+  const lockOwner = async () => {
+    if (lock.isPending) return;
+    setLockError("");
+    try {
+      const result = await lock.mutateAsync();
+      if (result.success !== true) throw new Error("OWNER_LOCK_UNCONFIRMED");
+      // Hide immediately, even if a stale observer still holds owner:true.
+      setLocallyLocked(true);
+      setCode("");
+      setNotice("");
+      setSearch("");
+      setPhaseTarget(null);
+      setPhaseConfirmation("");
+      setPhaseAcknowledged(false);
+      setPhaseError("");
+      setActiveOffset(0);
+      setClosedOffset(0);
+      setIncludeClosed(false);
+      const queryKey = getQueryKey(trpc.owner);
+      let cancellation: Promise<void>;
+      try {
+        cancellation = queryClient.cancelQueries({ queryKey });
+      } finally {
+        queryClient.removeQueries({ queryKey });
+      }
+      // The confirmed lock and cache removal do not depend on cancellation settling.
+      void cancellation.catch(() => undefined);
+    } catch {
+      setLockError(
+        "Owner lock could not be confirmed. Check access and try again."
+      );
+    }
+  };
+  const lockControl = (
+    <>
+      <button
+        type="button"
+        className="sky-quiet-btn"
+        disabled={lock.isPending || mutations.some(item => item.isPending)}
+        onClick={lockOwner}
+      >
+        <LockKeyhole size={14} aria-hidden="true" />
+        {lock.isPending ? "Locking…" : "Lock owner dashboard"}
+      </button>
+      {lockError && (
+        <p className="sky-intentional-error" role="alert">
+          {lockError}
+        </p>
+      )}
+    </>
+  );
   const recheckAccess = async () => {
     const checked = await status.refetch();
     if (checked.data?.owner && !checked.isError) {
@@ -341,11 +438,15 @@ export default function OwnerDashboard() {
       void analytics.refetch();
       void activation.refetch();
       void queues.refetch();
+      void activeReportsPage.refetch();
+      if (includeClosed) void closedReportsPage.refetch();
     }
   };
   const afterDecision = async (text: string) => {
     setNotice(text);
     await queues.refetch();
+    await activeReportsPage.refetch();
+    if (includeClosed) await closedReportsPage.refetch();
     void analytics.refetch();
   };
 
@@ -380,7 +481,7 @@ export default function OwnerDashboard() {
         </section>
       </main>
     );
-  if (!status.data?.owner)
+  if (!status.data?.owner || locallyLocked)
     return (
       <main className="utility-screen utility-owner owner-shell">
         <section className="owner-gate">
@@ -463,6 +564,7 @@ export default function OwnerDashboard() {
           >
             {status.isFetching ? "Checking…" : "Check owner access again"}
           </button>
+          {lockControl}
         </section>
       </main>
     );
@@ -472,14 +574,15 @@ export default function OwnerDashboard() {
   const queueData = queues.data;
   const isOpen = (report: { status: string }) =>
     report.status === "open" || report.status === "reviewing";
-  const appeals =
-    queueData?.reports.filter(
-      report => report.targetType === "feedback_appeal"
-    ) || [];
-  const reports =
-    queueData?.reports.filter(
-      report => report.targetType !== "feedback_appeal"
-    ) || [];
+  const isReportQueue = queueName === "reports" || queueName === "appeals";
+  const activeReportItems: NonNullable<typeof queues.data>["reports"] =
+    activeReportsPage.data?.items ?? [];
+  const appeals = activeReportItems.filter(
+    report => report.targetType === "feedback_appeal"
+  );
+  const reports = activeReportItems.filter(
+    report => report.targetType !== "feedback_appeal"
+  );
   const activeAppeals = appeals.filter(isOpen);
   const activeReports = reports.filter(isOpen);
   const counts: Record<QueueName, number> = {
@@ -526,6 +629,7 @@ export default function OwnerDashboard() {
         (includeClosed || isOpen(item)) &&
         matches(
           item.id,
+          item.reporterId,
           item.targetId,
           item.targetType,
           item.reason,
@@ -536,11 +640,12 @@ export default function OwnerDashboard() {
     );
     return filtered.length ? (
       filtered.map(report => {
-        const linkedFeedback = appeal
-          ? queueData?.feedback.find(
-              item => item.feedback.id === report.targetId
-            )
-          : undefined;
+        const linkedFeedback =
+          appeal && !queues.isError && !queues.isLoading
+            ? queueData?.feedback.find(
+                item => item.feedback.id === report.targetId
+              )
+            : undefined;
         return (
           <article className="owner-ui-item" key={report.id}>
             <h3>
@@ -644,13 +749,27 @@ export default function OwnerDashboard() {
                     `Article #${report.targetId} ${value === "hide" ? "hidden from public view; no content was deleted" : "visibility restored"}. Report status is unchanged.`
                   );
                 } else {
-                  await resolveReport.mutateAsync({
-                    id: report.id,
-                    status: value as "reviewing" | "resolved" | "dismissed",
-                    reviewerNote: reason,
-                  });
+                  let result;
+                  try {
+                    result = await resolveReport.mutateAsync({
+                      id: report.id,
+                      status: value as "reviewing" | "resolved" | "dismissed",
+                      reviewerNote: reason,
+                    });
+                  } catch (failure) {
+                    await afterDecision(
+                      `Report #${report.id} could not be confirmed. Review the refreshed queue; your note is kept here.`
+                    );
+                    throw failure;
+                  }
+                  if (result?.changed !== true) {
+                    await afterDecision(
+                      `Report #${report.id} was not changed. Review the refreshed queue; your note is kept here.`
+                    );
+                    return false;
+                  }
                   await afterDecision(
-                    `Report #${report.id} marked ${value}. Article visibility and feedback decisions are unchanged.`
+                    `Report #${report.id} marked ${result.status}. Article visibility and feedback decisions are unchanged.`
                   );
                 }
               }}
@@ -666,6 +785,69 @@ export default function OwnerDashboard() {
             ? "No reports or appeals returned."
             : "No open items in this queue."}
       </p>
+    );
+  };
+  const renderReportPage = (
+    history: boolean,
+    page: typeof activeReportsPage,
+    offset: number,
+    setOffset: (value: number) => void
+  ) => {
+    const items =
+      page.data?.items.filter((report: (typeof reports)[number]) =>
+        queueName === "appeals"
+          ? report.targetType === "feedback_appeal"
+          : report.targetType !== "feedback_appeal"
+      ) || [];
+    return (
+      <section
+        aria-label={history ? "Closed report history" : "Active reports"}
+      >
+        <h3>
+          {history
+            ? "Resolved / dismissed history"
+            : "Active reports and appeals"}
+        </h3>
+        <QueueState
+          loading={page.isLoading}
+          error={page.isError || !page.data}
+          retry={() => void page.refetch()}
+        >
+          {page.data && (
+            <>
+              {renderReports(items, queueName === "appeals")}
+              <p className="owner-ui-subtle">
+                Loaded report page starting at {offset + 1}. Pages include
+                reports and appeals; queue selection and search filter this
+                loaded page, not the full backlog.
+              </p>
+              <div className="owner-ui-actions">
+                <button
+                  type="button"
+                  className="sky-quiet-btn"
+                  disabled={page.isFetching || offset === 0}
+                  onClick={() => setOffset(Math.max(0, offset - 100))}
+                >
+                  {history
+                    ? "Previous closed history"
+                    : "Previous active reports"}
+                </button>
+                <button
+                  type="button"
+                  className="sky-quiet-btn"
+                  disabled={page.isFetching || page.data.nextOffset === null}
+                  onClick={() => {
+                    if (page.data?.nextOffset != null)
+                      setOffset(page.data.nextOffset);
+                  }}
+                >
+                  {history ? "Next closed history" : "Next active reports"}
+                </button>
+              </div>
+            </>
+          )}
+        </QueueState>
+      </section>
     );
   };
 
@@ -688,6 +870,7 @@ export default function OwnerDashboard() {
             <a href="/dashboard">Open studio</a>
             <a href="/status">Service status</a>
           </nav>
+          <div className="owner-ui-actions">{lockControl}</div>
         </div>
         <span className={`owner-phase ${phase}`}>
           {phase === "beta" ? "BETA" : "PUBLIC"}
@@ -1006,6 +1189,8 @@ export default function OwnerDashboard() {
             onClick={() => {
               setNotice("");
               void queues.refetch();
+              void activeReportsPage.refetch();
+              if (includeClosed) void closedReportsPage.refetch();
             }}
           >
             <RefreshCw size={14} aria-hidden="true" />
@@ -1047,10 +1232,23 @@ export default function OwnerDashboard() {
               }}
             >
               {label}{" "}
-              {queueData && !queues.isError ? `(${counts[name]})` : "(—)"}
+              {name === "reports" || name === "appeals"
+                ? activeReportsPage.data &&
+                  !activeReportsPage.isError &&
+                  !activeReportsPage.isLoading
+                  ? `(${counts[name]})`
+                  : "(—)"
+                : queueData && !queues.isError
+                  ? `(${counts[name]})`
+                  : "(—)"}
             </button>
           ))}
         </div>
+        <p className="owner-ui-subtle">
+          Appeals and Reports counts show active items on the loaded report
+          page, not backlog totals. Page through active work independently of
+          closed history.
+        </p>
         <div className="owner-ui-filters">
           <label>
             <span className="sky-label">Search this queue</span>
@@ -1075,8 +1273,8 @@ export default function OwnerDashboard() {
         </div>
         <div id="owner-active-queue" aria-busy={queues.isFetching}>
           <QueueState
-            loading={queues.isLoading}
-            error={queues.isError || !queueData}
+            loading={!isReportQueue && queues.isLoading}
+            error={!isReportQueue && (queues.isError || !queueData)}
             retry={() => void queues.refetch()}
           >
             {queueData &&
@@ -1120,11 +1318,31 @@ export default function OwnerDashboard() {
                           { value: "rejected", label: "Reject focus" },
                         ]}
                         onDecision={async (value, reason) => {
-                          await reviewFocus.mutateAsync({
-                            userId: item.id,
-                            approved: value === "approved",
-                            reason,
-                          });
+                          try {
+                            const result = await reviewFocus.mutateAsync({
+                              userId: item.id,
+                              approved: value === "approved",
+                              reason,
+                              expectedFocus: item.focus ?? "",
+                              // Existing pending/routing identity; no invented version column.
+                              expectedStatus: item.focusValidationNote ?? "",
+                            });
+                            if (
+                              result &&
+                              "changed" in result &&
+                              result.changed === false
+                            ) {
+                              await afterDecision(
+                                `Focus for user #${item.id} was not changed. Review the refreshed focus; your note is kept here.`
+                              );
+                              return false;
+                            }
+                          } catch (failure) {
+                            await afterDecision(
+                              `Focus for user #${item.id} could not be confirmed. Review the refreshed focus; your note is kept here.`
+                            );
+                            throw failure;
+                          }
                           await afterDecision(
                             `Focus for user #${item.id} ${value}.`
                           );
@@ -1150,6 +1368,7 @@ export default function OwnerDashboard() {
                     item.feedback.body,
                     item.feedback.aiReason,
                     item.author.name,
+                    item.article.authorId,
                     item.article.title
                   )
                 );
@@ -1173,14 +1392,15 @@ export default function OwnerDashboard() {
                           <p>{item.feedback.aiReason}</p>
                         </div>
                       )}
-                      {activeAppeals.some(
-                        report => report.targetId === item.feedback.id
-                      ) && (
-                        <p className="owner-ui-subtle">
-                          This feedback has an open appeal. The human feedback
-                          decision also resolves its open appeal report.
-                        </p>
-                      )}
+                      {!activeReportsPage.isError &&
+                        activeAppeals.some(
+                          report => report.targetId === item.feedback.id
+                        ) && (
+                          <p className="owner-ui-subtle">
+                            This feedback has an open appeal. The human feedback
+                            decision also resolves its open appeal report.
+                          </p>
+                        )}
                       <OwnerDecision
                         itemKey={`feedback-${item.feedback.id}`}
                         disabled={reviewBusy}
@@ -1199,12 +1419,21 @@ export default function OwnerDashboard() {
                   </p>
                 );
               })()}
-            {queueData &&
-              queueName === "appeals" &&
-              renderReports(appeals, true)}
-            {queueData &&
-              queueName === "reports" &&
-              renderReports(reports, false)}
+            {isReportQueue &&
+              renderReportPage(
+                false,
+                activeReportsPage,
+                activeOffset,
+                setActiveOffset
+              )}
+            {isReportQueue &&
+              includeClosed &&
+              renderReportPage(
+                true,
+                closedReportsPage,
+                closedOffset,
+                setClosedOffset
+              )}
             {queueData &&
               queueName === "blockers" &&
               (() => {
@@ -1256,10 +1485,16 @@ export default function OwnerDashboard() {
                         ]}
                         note="Blocker status API stores only the status, not this local rationale. Save any required investigation note in your approved records before confirming."
                         onDecision={async value => {
-                          await triageBlocker.mutateAsync({
+                          const result = await triageBlocker.mutateAsync({
                             id: item.id,
                             status: value as "triaged" | "closed",
                           });
+                          if (result.changed === false) {
+                            await afterDecision(
+                              `Blocker #${item.id} was not changed. It may have changed, closed or left the queue. Review the refreshed queue; your local rationale is kept here and was not saved.`
+                            );
+                            return false;
+                          }
                           await afterDecision(
                             `Blocker #${item.id} marked ${value}. Only its status was stored; the local rationale was not saved.`
                           );

@@ -3,13 +3,36 @@ import { Link } from "wouter";
 
 type Readiness = {
   status: string;
-  coreStatus?: string;
-  launchReady?: boolean;
-  checks?: Record<string, boolean>;
+  coreStatus: string;
+  launchReady: boolean;
+  checks: Record<string, boolean>;
   externalBlockers?: string[];
-  ai?: { reachability?: string; provenance?: string };
+  ai: { reachability: string; provenance: string };
   note?: string;
 };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isReadiness(value: unknown): value is Readiness {
+  return (
+    isRecord(value) &&
+    typeof value.status === "string" &&
+    typeof value.coreStatus === "string" &&
+    typeof value.launchReady === "boolean" &&
+    isRecord(value.checks) &&
+    Object.values(value.checks).every((check) => typeof check === "boolean") &&
+    isRecord(value.ai) &&
+    typeof value.ai.reachability === "string" &&
+    typeof value.ai.provenance === "string" &&
+    (value.note === undefined || typeof value.note === "string") &&
+    (value.externalBlockers === undefined ||
+      (Array.isArray(value.externalBlockers) &&
+        value.externalBlockers.every((blocker) => typeof blocker === "string")))
+  );
+}
+
 export default function Status() {
   const [data, setData] = useState<Readiness | null>(null);
   const [loading, setLoading] = useState(true);
@@ -22,9 +45,11 @@ export default function Status() {
         signal: controller.signal,
         cache: "no-store",
       });
-      setData(await response.json());
+      // A valid degraded readiness body intentionally arrives with HTTP 503.
+      const payload: unknown = await response.json();
+      setData(isReadiness(payload) ? payload : null);
     } catch {
-      setData({ status: "unavailable" });
+      setData(null);
     } finally {
       clearTimeout(timer);
       setLoading(false);
@@ -55,7 +80,7 @@ export default function Status() {
                 : "Service could not be confirmed"}
           </h2>
           <p>
-            {data?.launchReady
+            {data?.launchReady === true
               ? "Launch gates have been explicitly verified."
               : "External launch gates are not verified. Publication remains a separate owner decision."}
           </p>
@@ -66,7 +91,7 @@ export default function Status() {
                   <strong>{key.replace(/([A-Z])/g, " $1")}</strong>
                   <br />
                   <small>
-                    {value
+                    {value === true
                       ? "This specific check passed; it is not full provider certification."
                       : "Missing, failed or not verified"}
                   </small>

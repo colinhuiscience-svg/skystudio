@@ -16,7 +16,9 @@ const mocks = vi.hoisted(() => ({
   assertNotBlocked: vi.fn(),
   getTeamConsentStatus: vi.fn(),
   listTeamMessages: vi.fn(),
+  listTeamInferenceHistory: vi.fn(),
   listConciergeMessages: vi.fn(),
+  listConciergeInferenceHistory: vi.fn(),
   consumeAiCredit: vi.fn(),
   refundAiCredit: vi.fn(),
   addTeamConciergeTurn: vi.fn(),
@@ -139,6 +141,14 @@ beforeEach(() => {
     memberCount: 2,
     consentingCount: 2,
   });
+  mocks.listTeamInferenceHistory.mockResolvedValue([
+    { userId: 3, role: "user", content: "Synthetic historical contribution" },
+    { userId: 3, role: "assistant", content: "Synthetic historical reply" },
+  ]);
+  mocks.listConciergeInferenceHistory.mockResolvedValue([
+    { role: "user", content: "Synthetic personal history" },
+    { role: "assistant", content: "Synthetic personal reply" },
+  ]);
   mocks.listTeamMessages.mockResolvedValue([
     {
       message: {

@@ -64,6 +64,8 @@ vi.mock("@/lib/trpc", () => {
       },
       partnerships: {
         incoming: { useQuery: () => query([]) },
+        sent: { useQuery: () => query([]) },
+        cancel: { useMutation: mutation },
         usage: { useQuery: () => query({ active: 1, limit: 3 }) },
         accept: { useMutation: mutation },
         reject: { useMutation: mutation },
@@ -104,13 +106,15 @@ vi.mock("@/lib/trpc", () => {
             ),
         },
         send: { useMutation: mutation },
+        leave: { useMutation: mutation },
       },
       useUtils: () => ({
         teams: {
           list: { invalidate: vi.fn() },
-          consent: { invalidate: vi.fn() },
+          consent: { invalidate: vi.fn(), reset: vi.fn() },
+          messages: { invalidate: vi.fn(), reset: vi.fn() },
         },
-        partnerships: { incoming: { invalidate: vi.fn() } },
+        partnerships: { incoming: { invalidate: vi.fn() }, sent: { invalidate: vi.fn() }, usage: { invalidate: vi.fn() } },
         profile: { me: { invalidate: vi.fn() } },
         auth: { me: { invalidate: vi.fn() } },
       }),
@@ -265,7 +269,7 @@ describe("beta supporting UI regression contracts", () => {
   it("keeps email-delivery success and failure pending verification for ordinary and beta accounts", () => {
     for (const beta of [false, true]) {
       expect(signupVerificationMessage({ emailSent: true, beta })).toMatch(
-        /Verify your email/
+        /verification link/
       );
       expect(signupVerificationMessage({ emailSent: false, beta })).toMatch(
         /pending email verification/
@@ -301,7 +305,7 @@ describe("beta supporting UI regression contracts", () => {
 
   it("enforces sender allowance, exact two-person consent, credits and fail-closed status", () => {
     const base = {
-      user: { premium: true, planTier: "nebula", aiProcessingConsent: true },
+      user: { premium: true, planTier: "nebula", aiProcessingConsent: true, aiCreditsResetAt: new Date("2099-01-01") },
       credits: 1,
       consent: { allConsented: true, memberCount: 2, consentingCount: 2 },
     };

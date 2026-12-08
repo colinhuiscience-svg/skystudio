@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Coins, Download, Send } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { DraftSession, type DraftInput } from "@/lib/draftSession";
+import { DraftSession, hasDraftError, type DraftInput } from "@/lib/draftSession";
 import { SKY_LIMITS } from "@shared/validation";
 
 export type DraftSeed = {
@@ -12,9 +12,10 @@ export type DraftSeed = {
   body: string;
   focus: string;
   tags: string | null;
+  expectedRevisionId?: number | null;
 };
 type Props = {
-  user: { focus?: string | null; coins?: number; focusValidated?: boolean };
+  user: { id?: number; focus?: string | null; coins?: number; focusValidated?: boolean };
   setView: (view: "feed" | "concierge") => void;
   showToast: (text: string) => void;
   onDone: () => void;
@@ -43,32 +44,43 @@ export default function ComposerWorkspace({
 }: Props) {
   const save = trpc.articles.saveDraft.useMutation();
   const publish = trpc.articles.publish.useMutation();
+  const utils = trpc.useUtils();
   const [title, setTitle] = useState(draft?.title || "");
   const [abstract, setAbstract] = useState(draft?.abstract || "");
   const [body, setBody] = useState(draft?.body || "");
   const [tags, setTags] = useState(parseTags(draft?.tags));
+  const [focus, setFocus] = useState(
+    draft?.focus?.trim() && draft.focus !== "Unassigned"
+      ? draft.focus
+      : user.focus || "Unassigned"
+  );
   const [id, setId] = useState(draft?.id);
   const [status, setStatus] = useState(
     draft?.id ? "Restored private draft" : "Not saved yet"
   );
-  const [busy, setBusy] = useState(false);
+  const [activeOperations, setActiveOperations] = useState(0);
+  const busy = activeOperations > 0;
   const [publishing, setPublishing] = useState(false);
+  const publicationInFlight = useRef(false);
   const [confirmationNeeded, setConfirmationNeeded] = useState(false);
+  const [saveConflict, setSaveConflict] = useState(false);
   const input: DraftInput = {
     title,
     abstract,
     body,
-    focus: user.focus || draft?.focus || "Unassigned",
+    focus,
     tags: tags
       .split(",")
       .map(tag => tag.trim())
       .filter(Boolean),
   };
-  const key = JSON.stringify(input);
-  const [savedKey, setSavedKey] = useState(draft?.id ? key : "");
+  // The untouched editor is the baseline, including raw editable tag text.
+  const key = JSON.stringify({ title, abstract, body, focus, tags });
+  const [savedKey, setSavedKey] = useState(key);
   const dirty =
-    (Boolean(title.trim() || body.trim()) && key !== savedKey) ||
+    key !== savedKey ||
     busy ||
+    publishing ||
     confirmationNeeded;
   const alive = useRef(true);
   const callbacks = useRef({ onDraftSaved, onDirtyChange });
@@ -79,7 +91,29 @@ export default function ComposerWorkspace({
       save.mutateAsync,
       publish.mutateAsync,
       draft?.id,
-      draft?.clientDraftId || undefined
+      draft?.clientDraftId || undefined,
+      {
+        baseline: { ...input, focus: draft?.focus ?? focus },
+        expectedRevisionId: draft?.expectedRevisionId,
+        readLatest: async draftId => {
+          const rows = await utils.articles.revisions.fetch(
+            { id: draftId },
+            { staleTime: 0 }
+          );
+          // The server orders createdAt DESC, id DESC, matching its locked CAS.
+          return rows[0] ?? null;
+        },
+        isPublished: async draftId => {
+          if (!user.id) return false;
+          // byId only returns published articles. Check exact owner/identity;
+          // a private-draft conflict must never become permission to publish.
+          const article = await utils.articles.byId.fetch(
+            { id: draftId },
+            { staleTime: 0 }
+          );
+          return article?.id === draftId && article.authorId === user.id;
+        },
+      }
     );
   const revisions = trpc.articles.revisions.useQuery(
     { id: id || 1 },
@@ -88,6 +122,7 @@ export default function ComposerWorkspace({
   const validTags =
     input.tags.length <= SKY_LIMITS.articleTags &&
     input.tags.every(tag => tag.length <= SKY_LIMITS.articleTag);
+  const canSave = validTags && !saveConflict && (key !== savedKey || Boolean(id));
 
   useEffect(() => {
     alive.current = true;
@@ -95,6 +130,20 @@ export default function ComposerWorkspace({
       alive.current = false;
       callbacks.current.onDirtyChange?.(false);
     };
+  }, []);
+  useEffect(() => {
+    if (!draft?.id) return;
+    void session.current!.recoverPublication().then(pending => {
+      if (alive.current && pending) {
+        setConfirmationNeeded(true);
+        setStatus(
+          "This article is already published. Confirm publication to recover the original result; published content will not change."
+        );
+      }
+    }).catch(() => {
+      // An unavailable read is not proof of publication. The explicit save
+      // result remains a recovery path; never expose unknown transport text.
+    });
   }, []);
   useEffect(() => {
     callbacks.current.onDirtyChange?.(dirty);
@@ -111,8 +160,10 @@ export default function ComposerWorkspace({
   }, [dirty]);
 
   const persist = async (snapshot: DraftInput, manual = false) => {
-    if (!validTags || (!snapshot.title.trim() && !snapshot.body.trim())) return;
-    setBusy(true);
+    if (!canSave || publicationInFlight.current || session.current!.needsPublishConfirmation)
+      return;
+    const snapshotKey = key;
+    setActiveOperations(count => count + 1);
     setStatus("Saving private draft…");
     try {
       const savedId = await session.current!.save(snapshot);
@@ -120,31 +171,37 @@ export default function ComposerWorkspace({
         ...snapshot,
         id: savedId,
         clientDraftId: session.current!.clientDraftId,
+        expectedRevisionId: session.current!.expectedRevisionId,
         abstract: snapshot.abstract || null,
         tags: JSON.stringify(snapshot.tags),
       };
       if (alive.current) callbacks.current.onDraftSaved?.(seed);
       if (alive.current) {
         setId(savedId);
-        setSavedKey(JSON.stringify(snapshot));
-        setStatus(
-          `Saved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-        );
+        setSavedKey(snapshotKey);
+        if (!publicationInFlight.current)
+          setStatus(
+            `Saved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+          );
         void revisions.refetch();
         if (manual) showToast("Private draft saved to your library");
       }
-    } catch {
+    } catch (error) {
       if (alive.current) {
-        setStatus(
-          "Save failed. Keep this page open, retry, or download your draft."
-        );
-        if (manual)
-          showToast(
-            "Draft not saved. Your edits are still here; retry or download a copy."
-          );
+        const conflict = hasDraftError(error, "DRAFT_CONFLICT");
+        const pending = session.current!.needsPublishConfirmation;
+        setSaveConflict(conflict);
+        setConfirmationNeeded(pending);
+        const message = conflict
+          ? "A newer saved revision exists. Your edits are still here. Download a copy, then reopen the draft from your library before saving."
+          : pending
+            ? "This article is already published. Confirm publication to recover the original result; published content will not change."
+            : "Save failed. Keep this page open, retry, or download your draft.";
+        setStatus(message);
+        if (manual) showToast(message);
       }
     } finally {
-      if (alive.current) setBusy(false);
+      if (alive.current) setActiveOperations(count => Math.max(0, count - 1));
     }
   };
   useEffect(() => {
@@ -152,25 +209,35 @@ export default function ComposerWorkspace({
       publishing ||
       confirmationNeeded ||
       key === savedKey ||
-      !validTags ||
-      (!title.trim() && !body.trim())
+      !canSave
     )
       return;
     const timer = window.setTimeout(() => {
       void persist(input);
     }, 3500);
     return () => window.clearTimeout(timer);
-  }, [key, savedKey, publishing, confirmationNeeded, validTags]);
+  }, [key, savedKey, publishing, confirmationNeeded, canSave]);
 
+  const rememberPersistedDraft = () => {
+    const persisted = session.current!.persistedDraft;
+    if (alive.current && persisted) {
+      setId(persisted.id);
+      callbacks.current.onDraftSaved?.({
+        ...persisted,
+        abstract: persisted.abstract || null,
+        tags: JSON.stringify(persisted.tags),
+      });
+    }
+  };
   const doPublish = async () => {
-    if (publishing) return;
-    if (!user.focus || user.focus === "Unassigned") {
+    if (publicationInFlight.current || saveConflict) return;
+    if (!confirmationNeeded && (!user.focus || user.focus === "Unassigned")) {
       showToast(
         "Save your custom focus first. Human review can be pending; AI is not required."
       );
       return;
     }
-    if (!title.trim() || !body.trim() || !validTags) {
+    if (!confirmationNeeded && (!title.trim() || !body.trim() || !validTags)) {
       showToast(
         "Add a title and research notes, and keep tags within the displayed limits."
       );
@@ -183,38 +250,46 @@ export default function ComposerWorkspace({
       )
     )
       return;
+    publicationInFlight.current = true;
     setPublishing(true);
-    setBusy(true);
+    setActiveOperations(count => count + 1);
     setStatus("Saving the final draft, then publishing…");
     try {
       await session.current!.publish(input);
+      rememberPersistedDraft();
       onPublished?.();
       if (alive.current) {
+        setSavedKey(key);
         setConfirmationNeeded(false);
         callbacks.current.onDirtyChange?.(false);
         showToast("Published once for 1 coin");
         onDone();
       }
     } catch (error) {
+      rememberPersistedDraft();
       onPublished?.();
       if (alive.current) {
         const pending = session.current!.needsPublishConfirmation;
+        const conflict = hasDraftError(error, "DRAFT_CONFLICT");
+        setSaveConflict(conflict);
         setConfirmationNeeded(pending);
-        setStatus(
-          pending
+        const message = conflict
+          ? "A newer saved revision exists. Your edits are still here. Download a copy, then reopen the draft from your library before publishing."
+          : pending
             ? "Publication may already be public. Confirm the original request without changing its content."
-            : "Publication failed. Your private draft is preserved."
-        );
+            : "Publication failed. Your private draft is preserved.";
+        setStatus(message);
         showToast(
-          error instanceof Error && error.message.includes("INSUFFICIENT")
+          hasDraftError(error, "INSUFFICIENT_COINS")
             ? "You need 1 coin to publish. Your private draft is preserved."
-            : "Confirm the original publication before changing this draft. You can still download a copy."
+            : message
         );
       }
     } finally {
+      publicationInFlight.current = false;
       if (alive.current) {
         setPublishing(false);
-        setBusy(false);
+        setActiveOperations(count => Math.max(0, count - 1));
       }
     }
   };
@@ -342,8 +417,7 @@ export default function ComposerWorkspace({
                     busy ||
                     publishing ||
                     confirmationNeeded ||
-                    !validTags ||
-                    (!title.trim() && !body.trim())
+                    !canSave
                   }
                 >
                   {busy ? "Saving…" : "Save draft"}
@@ -353,9 +427,8 @@ export default function ComposerWorkspace({
                   onClick={() => void doPublish()}
                   disabled={
                     publishing ||
-                    !validTags ||
-                    !title.trim() ||
-                    !body.trim() ||
+                    saveConflict ||
+                    (!confirmationNeeded && (!validTags || !title.trim() || !body.trim())) ||
                     ((user.coins ?? 0) < 1 && !confirmationNeeded)
                   }
                 >
@@ -413,6 +486,7 @@ export default function ComposerWorkspace({
                     setAbstract(revision.abstract || "");
                     setBody(revision.body);
                     setTags(parseTags(revision.tags));
+                    setFocus(revision.focus);
                     setStatus(
                       "Revision restored to editor; save to keep this version"
                     );

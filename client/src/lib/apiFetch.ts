@@ -1,6 +1,11 @@
 const RETRY_DELAY_MS = 180;
 const REQUEST_TIMEOUT_MS = 12_000;
 
+function isHtmlResponse(response: Response): boolean {
+  return (response.headers.get("content-type") || "")
+    .split(";", 1)[0].trim().toLowerCase() === "text/html";
+}
+
 function networkStatus(status: "online" | "slow") {
   if (typeof window !== "undefined") {
     window.dispatchEvent(
@@ -74,7 +79,7 @@ export async function apiFetch(
       // The response is discarded when a transient HTML fallback is retried.
       if (
         retryHtml &&
-        (response.headers.get("content-type") || "").includes("text/html")
+        isHtmlResponse(response)
       ) {
         controller.abort();
         void response.body?.cancel().catch(() => {});
@@ -125,7 +130,7 @@ export async function apiFetch(
       // A transient Preview restart may return HTML for a GET API request.
       if (
         attempt + 1 < attempts &&
-        (response.headers.get("content-type") || "").includes("text/html")
+        isHtmlResponse(response)
       ) {
         await waitForRetry();
         continue;

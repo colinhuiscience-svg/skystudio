@@ -19,6 +19,8 @@ import {
   lazy,
   ReactNode,
   Suspense,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 import { Link } from "wouter";
@@ -249,6 +251,8 @@ const faqs = [
 
 function PublicHeader({ page }: { page: Page }) {
   const [open, setOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => setOpen(false), [page]);
   const links: Array<[Page, string]> = [
     ["features", "Features"],
     ["pricing", "Pricing"],
@@ -258,7 +262,16 @@ function PublicHeader({ page }: { page: Page }) {
     ["about", "About"],
   ];
   return (
-    <header className="site-header">
+    <header
+      className="site-header"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.preventDefault();
+          setOpen(false);
+          menuButton.current?.focus();
+        }
+      }}
+    >
       <Link href="/" className="site-logo" aria-label="SKY Studio home">
         <img
           src={`${import.meta.env.BASE_URL}sky-butler-logo.png`}
@@ -272,16 +285,21 @@ function PublicHeader({ page }: { page: Page }) {
         </span>
       </Link>
       <button
+        ref={menuButton}
+        type="button"
         className="site-menu-button"
-        onClick={() => setOpen(value => !value)}
+        onClick={() => setOpen((value) => !value)}
         aria-label="Toggle site navigation"
         aria-expanded={open}
+        aria-controls="site-navigation"
       >
         {open ? <X size={18} /> : <Menu size={18} />}
       </button>
       <nav
+        id="site-navigation"
         className={`site-nav ${open ? "open" : ""}`}
         aria-label="Business site"
+        onClick={() => setOpen(false)}
       >
         <Link href="/features" className={page === "features" ? "active" : ""}>
           Features
@@ -391,7 +409,10 @@ function HomePage() {
             and taking the next test seriously.
           </p>
           <div className="site-hero-actions">
-            <Link className="site-primary-button" href="/auth">
+            <Link
+              className="site-primary-button"
+              href={IS_STATIC_PREVIEW ? "/auth" : "/auth#signup"}
+            >
               {IS_STATIC_PREVIEW
                 ? "Account access unavailable here"
                 : "Create your workspace"}{" "}
@@ -464,7 +485,7 @@ function HomePage() {
                 <p>{feature.body}</p>
               </div>
               <ul>
-                {feature.items.map(item => (
+                {feature.items.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
@@ -516,7 +537,7 @@ function FeaturesPage() {
               <p>{feature.body}</p>
             </div>
             <ul>
-              {feature.items.map(item => (
+              {feature.items.map((item) => (
                 <li key={item}>
                   <Check size={14} />
                   {item}
@@ -654,7 +675,7 @@ function EventsPage() {
         body="The calendar is intentionally small while SKY gathers its first users. The beta release is active; Cornucopia will begin once there is enough work to shortlist."
       />
       <section className="site-events-grid">
-        {events.map(event => (
+        {events.map((event) => (
           <article className="site-event-card" key={event.title}>
             <div className="site-event-top">
               <CalendarDays size={19} />
@@ -705,13 +726,21 @@ function HelpPage() {
             key={question}
           >
             <button
+              id={`site-faq-question-${index}`}
+              type="button"
               onClick={() => setOpen(open === index ? null : index)}
               aria-expanded={open === index}
+              aria-controls={`site-faq-answer-${index}`}
             >
               <span>{question}</span>
               {open === index ? <X size={15} /> : <ChevronDown size={15} />}
             </button>
-            <div className="site-faq-answer">
+            <div
+              id={`site-faq-answer-${index}`}
+              className="site-faq-answer"
+              aria-labelledby={`site-faq-question-${index}`}
+              hidden={open !== index}
+            >
               {open === index && <p>{answer}</p>}
             </div>
           </article>
@@ -756,7 +785,7 @@ function AboutPage() {
           <p>Four people, building a space for student research together.</p>
         </div>
         <div className="site-about-grid site-team-grid">
-          {teamMembers.map(number => (
+          {teamMembers.map((number) => (
             <article key={number}>
               <div
                 className="site-team-photo"
@@ -791,7 +820,7 @@ function AboutPage() {
           </p>
         </div>
         <ol className="site-development-timeline">
-          {updates.map(item => (
+          {updates.map((item) => (
             <li key={item.version}>
               <div className="site-development-date">
                 {item.date}
@@ -817,17 +846,20 @@ function TestersPage() {
     enabled: !IS_STATIC_PREVIEW,
   });
   const status = trpc.testers.status.useQuery(undefined, {
-    enabled: Boolean(auth.data),
+    enabled: !IS_STATIC_PREVIEW && Boolean(auth.data),
   });
   const register = trpc.testers.register.useMutation({
-    onSuccess: () => {
-      status.refetch();
+    onSuccess: (result) => {
+      if (submittedAccount.current !== auth.data?.id) return;
+      setConfirmedRegistration({ userId: auth.data.id, status: result.status });
       setMessage({
         tone: "success",
         text: "You are on the beta waitlist. We will use your verified account email for next steps.",
       });
+      // The write is confirmed; a failed follow-up read must not reopen the form.
+      void status.refetch().catch(() => undefined);
     },
-    onError: error =>
+    onError: (error) =>
       setMessage({
         tone: "error",
         text: error.message.includes("TESTER_ALREADY_REGISTERED")
@@ -836,7 +868,9 @@ function TestersPage() {
             ? "Verify your email before joining the beta."
             : error.message.includes("INVITE_CODE_REQUIRED")
               ? "A valid beta invite code is required before joining the beta."
-              : "We could not save your registration. Please try again.",
+              : error.data?.code === "BAD_REQUEST"
+                ? "Check the field lengths: device and availability need 2–160 characters; testing interests need 2–1000 characters. Contact consent is required."
+                : "We could not save your registration. Please try again.",
       }),
   });
   const [interests, setInterests] = useState("");
@@ -847,8 +881,54 @@ function TestersPage() {
     tone: "success" | "error";
     text: string;
   } | null>(null);
+  const submittedAccount = useRef<number | null>(null);
+  const [confirmedRegistration, setConfirmedRegistration] = useState<{
+    userId: number;
+    status: string;
+  } | null>(null);
+  const registration =
+    !IS_STATIC_PREVIEW && auth.data
+      ? (status.data?.registration ??
+        (confirmedRegistration?.userId === auth.data.id
+          ? confirmedRegistration
+          : null))
+      : null;
+  const authChecking = !auth.data && (auth.isLoading || auth.isPending);
+  const statusChecking =
+    Boolean(auth.data) &&
+    !status.data &&
+    (status.isLoading || status.isPending);
+  const statusUnavailable = status.isError || (!status.data && !statusChecking);
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (
+      IS_STATIC_PREVIEW ||
+      !auth.data ||
+      auth.isError ||
+      statusUnavailable ||
+      statusChecking ||
+      status.data?.eligibility.eligible !== true ||
+      register.isPending ||
+      registration
+    )
+      return;
+    if (
+      device.length < 2 ||
+      device.length > 160 ||
+      interests.length < 2 ||
+      interests.length > 1000 ||
+      availability.length < 2 ||
+      availability.length > 160 ||
+      !consent
+    ) {
+      setMessage({
+        tone: "error",
+        text: "Check the field lengths: device and availability need 2–160 characters; testing interests need 2–1000 characters. Contact consent is required.",
+      });
+      return;
+    }
+    submittedAccount.current = auth.data.id;
+    setMessage(null);
     register.mutate({
       track: "beta",
       interests,
@@ -857,7 +937,6 @@ function TestersPage() {
       consent: true,
     });
   };
-  const registration = status.data?.registration;
   return (
     <>
       <PageIntro
@@ -878,13 +957,15 @@ function TestersPage() {
               <h2>
                 {IS_STATIC_PREVIEW
                   ? "Account access is unavailable here"
-                  : auth.data
-                    ? status.isLoading
-                      ? "Checking your account…"
-                      : status.data?.eligibility.eligible
-                        ? `${status.data.planTier} member · eligible`
-                        : "Verified email and an invite are required"
-                    : "Sign in to check your account"}
+                  : authChecking || statusChecking
+                    ? "Checking your account…"
+                    : auth.isError || (auth.data && statusUnavailable)
+                      ? "Account eligibility could not be confirmed"
+                      : auth.data
+                        ? status.data?.eligibility.eligible === true
+                          ? `${status.data.planTier} member · eligible`
+                          : "Verified email and an invite are required"
+                        : "Sign in to check your account"}
               </h2>
             </div>
           </div>
@@ -897,9 +978,36 @@ function TestersPage() {
                   You are listed for the beta track. Current status:{" "}
                   {registration.status}.
                 </p>
+                {registration.status === "waitlist" &&
+                  confirmedRegistration?.userId === auth.data?.id &&
+                  message?.tone === "success" && (
+                    <p role="status">{message.text}</p>
+                  )}
               </div>
             </div>
-          ) : !auth.data ? (
+          ) : !IS_STATIC_PREVIEW && authChecking ? (
+            <div className="site-gate" role="status">
+              <p>
+                Checking your account. Please wait before checking beta
+                eligibility.
+              </p>
+            </div>
+          ) : !IS_STATIC_PREVIEW && auth.isError ? (
+            <div className="site-gate" role="alert">
+              <p>
+                We could not check your account. Your sign-in and beta
+                eligibility have not been confirmed. Retry the account check.
+              </p>
+              <button
+                className="site-secondary-button"
+                type="button"
+                disabled={auth.isFetching}
+                onClick={() => void auth.refetch().catch(() => undefined)}
+              >
+                Retry account check
+              </button>
+            </div>
+          ) : IS_STATIC_PREVIEW || !auth.data ? (
             <div className="site-gate">
               <LockKeyhole size={18} />
               <p>
@@ -914,7 +1022,29 @@ function TestersPage() {
                 <ArrowRight size={14} />
               </Link>
             </div>
-          ) : !status.data?.eligibility.eligible ? (
+          ) : statusChecking ? (
+            <div className="site-gate" role="status">
+              <p>
+                Checking beta eligibility. Please wait; no invitation or
+                verification decision has been made.
+              </p>
+            </div>
+          ) : statusUnavailable ? (
+            <div className="site-gate" role="alert">
+              <p>
+                We could not check beta eligibility. This does not mean your
+                account is ineligible. Retry the account check.
+              </p>
+              <button
+                className="site-secondary-button"
+                type="button"
+                disabled={status.isFetching}
+                onClick={() => void status.refetch().catch(() => undefined)}
+              >
+                Retry eligibility check
+              </button>
+            </div>
+          ) : status.data?.eligibility.eligible !== true ? (
             <div className="site-gate">
               <LockKeyhole size={18} />
               <p>
@@ -928,44 +1058,60 @@ function TestersPage() {
             </div>
           ) : (
             <form className="site-tester-form" onSubmit={submit}>
+              <p id="site-registration-field-bounds">
+                Device and availability: 2–160 characters. Testing interests:
+                2–1000 characters. Contact consent is required.
+              </p>
               <label>
                 Device / platform
                 <input
                   value={device}
-                  onChange={event => setDevice(event.target.value)}
+                  onChange={(event) => setDevice(event.target.value)}
                   placeholder="e.g. MacBook + iPhone"
                   required
+                  minLength={2}
+                  maxLength={160}
+                  aria-describedby="site-registration-field-bounds"
                 />
               </label>
               <label>
                 What do you want to test?
                 <textarea
                   value={interests}
-                  onChange={event => setInterests(event.target.value)}
+                  onChange={(event) => setInterests(event.target.value)}
                   placeholder="Paper Desk, partnerships, Concierge, publishing…"
                   required
+                  minLength={2}
+                  maxLength={1000}
+                  aria-describedby="site-registration-field-bounds"
                 />
               </label>
               <label>
                 Availability
                 <input
                   value={availability}
-                  onChange={event => setAvailability(event.target.value)}
+                  onChange={(event) => setAvailability(event.target.value)}
                   placeholder="e.g. two 30-minute sessions per month"
                   required
+                  minLength={2}
+                  maxLength={160}
+                  aria-describedby="site-registration-field-bounds"
                 />
               </label>
               <label className="site-consent">
                 <input
                   type="checkbox"
                   checked={consent}
-                  onChange={event => setConsent(event.target.checked)}
+                  onChange={(event) => setConsent(event.target.checked)}
                   required
                 />{" "}
                 I agree to be contacted about beta testing.
               </label>
-              {message && (
-                <div className={`site-form-message ${message.tone}`}>
+              {message?.tone === "error" && (
+                <div
+                  className={`site-form-message ${message.tone}`}
+                  role="alert"
+                >
                   {message.text}
                 </div>
               )}

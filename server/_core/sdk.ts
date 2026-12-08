@@ -8,7 +8,7 @@ import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
-import { SignJWT, jwtVerify } from "jose";
+import { SignJWT, jwtVerify, errors as joseErrors } from "jose";
 import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 import { ENV } from "./env";
@@ -224,8 +224,10 @@ class SDKServer {
       return null;
     }
 
+    // Missing server configuration is not evidence that the caller's JWT is
+    // invalid. Let the context surface a safe temporary-unavailability result.
+    const secretKey = this.getSessionSecret();
     try {
-      const secretKey = this.getSessionSecret();
       const { payload } = await jwtVerify(cookieValue, secretKey, {
         algorithms: ["HS256"],
       });
@@ -252,8 +254,15 @@ class SDKServer {
           typeof sessionVersion === "number" ? sessionVersion : undefined,
       };
     } catch (error) {
-      console.warn("[Auth] Session verification failed", String(error));
-      return null;
+      if (error instanceof joseErrors.JOSEError && [
+        "ERR_JWT_EXPIRED", "ERR_JWT_INVALID", "ERR_JWS_INVALID",
+        "ERR_JWS_SIGNATURE_VERIFICATION_FAILED", "ERR_JWT_CLAIM_VALIDATION_FAILED",
+        "ERR_JOSE_ALG_NOT_ALLOWED", "ERR_JOSE_NOT_SUPPORTED",
+      ].includes(error.code)) {
+        console.warn("[Auth] Session credential rejected");
+        return null;
+      }
+      throw error;
     }
   }
 
@@ -321,6 +330,9 @@ class SDKServer {
     }
 
     const sessionUserId = session.openId;
+    // Legacy getUserByOpenId returns undefined for both unavailable DB and
+    // absent user. Check availability explicitly before interpreting absence.
+    if (!(await db.getDb())) throw new Error("AUTH_STORE_UNAVAILABLE");
     const user = await db.getUserByOpenId(sessionUserId);
 
     if (!user) {

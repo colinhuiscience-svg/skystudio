@@ -5,6 +5,10 @@ import { sdk } from "./_core/sdk";
 import { listLLMModels } from "./_core/llm";
 import { generateImage } from "./_core/imageGeneration";
 import { COOKIE_NAME } from "../shared/const";
+vi.mock("./db", async importOriginal => ({
+  ...(await importOriginal<typeof import("./db")>()),
+  listPublishedArticles: vi.fn(),
+}));
 import { appRouter } from "./routers";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -90,7 +94,10 @@ describe("SKY plan and provider boundaries", () => {
     expect(status.isQwenConfigured).toBe(Boolean(process.env.QWEN_BASE_URL && process.env.QWEN_MODEL));
   });
   it("keeps the published article list public for cross-user feed loading", async () => {
+    const db = await import("./db");
+    vi.mocked(db.listPublishedArticles).mockResolvedValueOnce([]);
     const caller = appRouter.createCaller({ user: null, req: {} as never, res: {} as never });
     await expect(caller.articles.list()).resolves.toEqual([]);
+    expect(db.listPublishedArticles).toHaveBeenCalledWith(undefined);
   });
 });
