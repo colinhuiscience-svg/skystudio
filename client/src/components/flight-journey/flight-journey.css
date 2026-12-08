@@ -1,0 +1,805 @@
+/* Public homepage only. No Studio, portal, auth or shared theme overrides. */
+.site-shell.site-shell--flight {
+  background-color: #c1d8e5;
+  background-image: var(--sky-clouds);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+}
+.site-shell--flight > .site-content {
+  max-width: none;
+  padding: 0;
+}
+.sky-flight-journey {
+  --flight-ink: #182b37;
+  --flight-copy: #2d444f;
+  --flight-rule: #9fb8c0;
+  --flight-paper: #eaf1ef;
+  --flight-toolbar-height: 62px;
+  --flight-header-height: 78px;
+  position: relative;
+  color: var(--flight-ink);
+  isolation: isolate;
+}
+.sky-flight-toolbar {
+  position: sticky;
+  top: var(--flight-header-height);
+  z-index: 18;
+  min-height: var(--flight-toolbar-height);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 8px clamp(20px, 4vw, 64px);
+  background: #eaf1ef;
+  border-bottom: 1px solid var(--flight-rule);
+}
+.sky-flight-journey-name {
+  font: 500 20px/1.15 var(--font-display);
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--flight-ink);
+}
+.sky-flight-itinerary {
+  display: flex;
+  gap: 3px;
+  margin-inline: auto;
+  overflow-x: auto;
+  min-width: 0;
+  scrollbar-width: thin;
+}
+.sky-flight-itinerary a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px;
+  min-height: 44px;
+  flex-shrink: 0;
+  color: var(--flight-copy);
+  font: 600 11px/1.4 var(--font-ui);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.sky-flight-itinerary a > span:first-child {
+  font: 500 9px/1.4 var(--font-meta);
+}
+.sky-flight-itinerary a[aria-current] {
+  color: #182b37;
+  border-bottom-color: #1f4a5a;
+}
+.sky-flight-motion-control {
+  min-height: 44px;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  border: 1px solid #93abad;
+  border-radius: 3px;
+  background: #eaf1ef;
+  color: #182b37;
+  font: 600 11px/1.4 var(--font-ui);
+  cursor: pointer;
+}
+.sky-flight-motion-control:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.sky-flight-stage {
+  position: sticky;
+  top: calc(var(--flight-header-height) + var(--flight-toolbar-height));
+  height: calc(
+    100svh - var(--flight-header-height) - var(--flight-toolbar-height)
+  );
+  min-height: 300px;
+  pointer-events: none;
+  z-index: -1;
+  overflow: clip;
+}
+.sky-flight-scene-rail {
+  position: absolute;
+  inset: 0 0 0 42%;
+}
+.sky-flight-scene,
+.sky-flight-static {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.sky-flight-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.sky-flight-scene .sky-flight-static,
+.sky-flight-scene__fallback {
+  position: absolute;
+  inset: 0;
+}
+.sky-flight-scene[data-scene-ready="true"] .sky-flight-static,
+.sky-flight-scene[data-scene-ready="true"] .sky-flight-scene__fallback {
+  display: none;
+}
+.sky-flight-static {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sky-flight-static img {
+  width: min(94%, 760px);
+  height: auto;
+  max-height: 85%;
+  object-fit: contain;
+  border-radius: 3px;
+}
+.sky-flight-static > span {
+  position: absolute;
+  inset: auto 8% 9%;
+  color: #182b37;
+  background: #eaf1ef;
+  padding: 12px 16px;
+  font: 500 21px/1.2 var(--font-display);
+  width: fit-content;
+}
+.sky-flight-scene-caption {
+  position: absolute;
+  bottom: 20px;
+  left: 49%;
+  right: 4%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  color: #182b37;
+  font: 600 10px/1.5 var(--font-meta);
+}
+.sky-flight-scene-caption span {
+  background: rgba(234, 241, 239, 0.95);
+  padding: 6px 10px;
+}
+.sky-flight-chapters {
+  margin-top: calc(
+    -100svh + var(--flight-header-height) + var(--flight-toolbar-height)
+  );
+}
+.sky-flight-chapter {
+  min-height: max(620px, calc(100svh - 140px));
+  display: flex;
+  align-items: center;
+  padding: clamp(64px, 8vh, 110px) clamp(20px, 5vw, 80px);
+  scroll-margin-top: calc(
+    var(--flight-header-height) + var(--flight-toolbar-height) + 20px
+  );
+}
+.sky-flight-copy {
+  width: min(46%, 640px);
+  min-width: 0;
+  padding: clamp(24px, 3vw, 40px);
+  background: rgba(234, 241, 239, 0.95);
+  border: 1px solid rgba(118, 148, 158, 0.48);
+  border-radius: 3px;
+}
+.sky-flight-kicker {
+  display: flex;
+  gap: 18px;
+  margin-bottom: 24px;
+  color: #1f4a5a;
+  text-transform: uppercase;
+  font: 600 10px/1.5 var(--font-meta);
+  letter-spacing: 0.09em;
+}
+.sky-flight-kicker span {
+  color: #2d444f;
+}
+.site-shell .sky-flight-copy h1 {
+  margin: 0 0 24px;
+  max-width: 9ch;
+  color: #182b37;
+  font: 500 clamp(60px, 6.7vw, 102px) / 0.96 var(--font-display);
+  letter-spacing: -0.055em;
+}
+.site-shell .sky-flight-copy h2 {
+  margin: 0 0 24px;
+  max-width: 17ch;
+  color: #182b37;
+  font: 500 clamp(38px, 4vw, 64px) / 1.04 var(--font-display);
+  letter-spacing: -0.045em;
+}
+.site-shell .sky-flight-copy p {
+  margin: 0 0 24px;
+  color: #2d444f;
+  font: 450 17px/1.65 var(--font-ui);
+  text-wrap: pretty;
+}
+.site-shell .sky-flight-copy .sky-flight-lead {
+  font-size: 18px;
+  line-height: 1.6;
+  max-width: 720px;
+}
+.sky-flight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin: 28px 0 24px;
+}
+.sky-flight-actions > a {
+  white-space: normal;
+  text-align: center;
+}
+.site-shell .sky-flight-copy .sky-flight-small {
+  font-size: 13px;
+  line-height: 1.65;
+  font-weight: 500;
+}
+.sky-flight-copy > :last-child {
+  margin-bottom: 0;
+}
+.sky-flight-departure {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--flight-rule);
+}
+.sky-flight-departure > span,
+.sky-flight-heading-example > span,
+.sky-flight-peer-example > span,
+.sky-flight-note > span {
+  display: block;
+  margin-bottom: 10px;
+  color: #1f4a5a;
+  font: 600 10px/1.5 var(--font-meta);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.site-shell .sky-flight-departure p {
+  font: 500 26px/1.2 var(--font-display);
+  margin-bottom: 12px;
+}
+.sky-flight-departure a,
+.sky-flight-arrival-links a,
+.sky-flight-credit a {
+  color: #1f4a5a;
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+.sky-flight-heading-example,
+.sky-flight-peer-example {
+  border-block: 1px solid var(--flight-rule);
+  padding: 24px 0;
+  margin-bottom: 24px;
+}
+.sky-flight-heading-example strong {
+  font: 500 27px/1.2 var(--font-display);
+  display: block;
+  margin-bottom: 14px;
+}
+.site-shell .sky-flight-heading-example p,
+.site-shell .sky-flight-peer-example p {
+  font-size: 14px;
+  margin: 0;
+}
+.sky-flight-example {
+  border: 1px solid var(--flight-rule);
+  background: #f0f4ef;
+  margin-bottom: 24px;
+  padding: 20px;
+  border-radius: 2px;
+}
+.sky-flight-example-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--flight-rule);
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  font: 600 9px/1.5 var(--font-meta);
+  color: #1f4a5a;
+}
+.sky-flight-example-heading > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.sky-flight-evidence-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+  font: 600 10px/1.5 var(--font-meta);
+  color: #2d444f;
+}
+.sky-flight-evidence-flow > span:not(:last-child)::after {
+  content: "/";
+  margin-left: 12px;
+  color: #2d444f;
+}
+.site-shell .sky-flight-example .sky-flight-passage {
+  font-size: 16px;
+  margin-bottom: 16px;
+  color: #182b37;
+}
+.sky-flight-mark--yellow {
+  background: #eddaa5;
+}
+.sky-flight-mark--green {
+  background: #b8d6be;
+}
+.sky-flight-mark--underline {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.sky-flight-mark-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.sky-flight-mark-tools button,
+.sky-flight-guide-toggle {
+  min-height: 44px;
+  padding: 8px 10px;
+  color: #182b37;
+  border: 1px solid #93abad;
+  background: #eaf1ef;
+  border-radius: 2px;
+  font: 600 12px/1.4 var(--font-ui);
+  cursor: pointer;
+}
+.sky-flight-mark-tools button[aria-pressed="true"],
+.sky-flight-guide-toggle[aria-pressed="true"] {
+  border-color: #182b37;
+  background: #d4e4e5;
+}
+.sky-flight-mark-tools button:disabled {
+  opacity: 1;
+  color: #455c63;
+  cursor: default;
+}
+.sky-flight-note {
+  border-top: 1px solid var(--flight-rule);
+  padding-top: 16px;
+}
+.site-shell .sky-flight-note p {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.sky-flight-example small {
+  display: block;
+  font: 500 11px/1.6 var(--font-ui);
+  color: #2d444f;
+}
+.site-shell .sky-flight-guide-question {
+  font: 500 25px/1.25 var(--font-display);
+}
+.sky-flight-guide-toggle {
+  margin-bottom: 18px;
+}
+.sky-flight-guide-answer {
+  min-height: 112px;
+}
+.site-shell .sky-flight-guide-answer p {
+  font-size: 16px;
+  margin-bottom: 18px;
+}
+.sky-flight-peer-example blockquote {
+  margin: 0 0 16px;
+  font: 500 26px/1.25 var(--font-display);
+  color: #182b37;
+}
+.site-shell .sky-flight-facts p {
+  font-size: 14px;
+}
+.sky-flight-school-process {
+  list-style: none;
+  padding: 0;
+  margin: 28px 0;
+}
+.sky-flight-school-process li {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 14px;
+  padding: 18px 0;
+  border-top: 1px solid var(--flight-rule);
+}
+.sky-flight-school-process li > span {
+  font: 600 10px/1.5 var(--font-meta);
+  padding-top: 3px;
+  color: #1f4a5a;
+}
+.sky-flight-school-process strong {
+  color: #182b37;
+  font-weight: 600;
+}
+.site-shell .sky-flight-school-process p {
+  font-size: 14px;
+  margin: 6px 0 0;
+}
+.sky-flight-chapter--wide {
+  min-height: 0;
+  padding-block: clamp(64px, 8vw, 110px);
+}
+.sky-flight-chapter--wide .sky-flight-copy {
+  width: 100%;
+  max-width: 1180px;
+  margin-inline: auto;
+  background: rgba(234, 241, 239, 0.97);
+  padding: clamp(24px, 4vw, 56px);
+}
+.sky-flight-free {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  margin: 30px 0;
+  padding: 24px 0;
+  border-block: 1px solid var(--flight-rule);
+}
+.sky-flight-free > strong {
+  font: 500 26px/1.2 var(--font-display);
+}
+.sky-flight-free > span {
+  flex: 1;
+  min-width: min(100%, 220px);
+  color: #2d444f;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.sky-flight-plan-list article {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(0, 1.65fr) minmax(
+      150px,
+      0.55fr
+    );
+  gap: 24px;
+  align-items: start;
+  padding: 30px 0;
+  border-bottom: 1px solid var(--flight-rule);
+}
+.sky-flight-plan-list h3 {
+  margin: 0 0 8px;
+  color: #182b37;
+  font: 500 32px/1.15 var(--font-display);
+}
+.sky-flight-plan-list .sky-flight-price {
+  font: 600 15px/1.5 var(--font-ui);
+}
+.sky-flight-plan-list article > div:nth-child(2) > strong {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #182b37;
+}
+.site-shell .sky-flight-plan-list p {
+  font-size: 14px;
+  margin: 10px 0 0;
+}
+.sky-flight-copy .site-school-plan {
+  margin-top: 26px;
+}
+.site-shell .sky-flight-copy .site-school-plan h2 {
+  font-size: 34px;
+  margin-bottom: 12px;
+}
+.site-shell .sky-flight-copy .site-school-plan p {
+  font-size: 14px;
+  margin: 0;
+}
+.sky-flight-copy .site-school-plan .site-feature-index {
+  display: none;
+}
+.sky-flight-copy .site-school-plan {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) minmax(180px, 0.6fr);
+  gap: 20px;
+  padding-block: 28px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--flight-rule);
+  border-radius: 0;
+}
+.sky-flight-pricing-notes {
+  margin-top: 30px;
+  max-width: 840px;
+}
+.site-shell .sky-flight-pricing-notes p {
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+.sky-flight-faq-list {
+  margin-top: 30px;
+  border-top: 1px solid var(--flight-rule);
+}
+.sky-flight-faq {
+  padding: 0;
+  border-bottom: 1px solid var(--flight-rule);
+}
+.sky-flight-faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 72px;
+  padding: 20px 0;
+  cursor: pointer;
+  color: #182b37;
+  font: 500 clamp(22px, 2.2vw, 30px) / 1.25 var(--font-display);
+  list-style: none;
+}
+.sky-flight-faq summary::-webkit-details-marker {
+  display: none;
+}
+.sky-flight-faq summary > span {
+  font: 400 24px/1 var(--font-ui);
+}
+.sky-flight-faq[open] summary > span {
+  transform: rotate(45deg);
+}
+.site-shell .sky-flight-faq p {
+  max-width: 860px;
+  margin: 0 0 24px;
+  font-size: 15px;
+}
+.sky-flight-faq a {
+  color: #1f4a5a;
+  text-underline-offset: 3px;
+}
+.sky-flight-arrival-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 28px 0;
+}
+.sky-flight-arrival-links a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+}
+.site-shell .sky-flight-copy .sky-flight-credit {
+  font-size: 11px;
+  line-height: 1.65;
+  margin-top: 32px;
+}
+.sky-flight-journey :is(button, .site-primary-button, .site-secondary-button) {
+  transition:
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms ease-out;
+}
+.sky-flight-journey
+  :is(button, .site-primary-button, .site-secondary-button):active:not(
+    :disabled
+  ) {
+  transform: scale(0.97);
+}
+.sky-flight-journey :is(a, button, summary):focus-visible {
+  outline: 3px solid #28738e;
+  outline-offset: 4px;
+}
+/* Reading mode is the same content, without sticky scene or empty travel. */
+.sky-flight-journey[data-motion="off"] .sky-flight-stage {
+  position: relative;
+  top: auto;
+  height: min(48vw, 420px);
+  min-height: 180px;
+  z-index: 0;
+}
+.sky-flight-journey[data-motion="off"] .sky-flight-scene-rail {
+  inset: 0;
+}
+.sky-flight-journey[data-motion="off"] .sky-flight-scene-caption {
+  display: none;
+}
+.sky-flight-journey[data-motion="off"] .sky-flight-static img {
+  max-height: 92%;
+  width: auto;
+  max-width: 100%;
+}
+.sky-flight-journey[data-motion="off"] .sky-flight-static > span {
+  display: none;
+}
+.sky-flight-journey[data-motion="off"] .sky-flight-chapters {
+  margin-top: 0;
+}
+.sky-flight-journey[data-motion="off"] .sky-flight-chapter {
+  min-height: 0;
+  padding-block: 36px;
+}
+.sky-flight-journey[data-motion="off"] .sky-flight-copy {
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+}
+.sky-flight-journey[data-motion="off"] .sky-flight-copy h1 {
+  max-width: none;
+}
+@media (max-width: 1250px) {
+  .sky-flight-journey-name {
+    display: none;
+  }
+  .sky-flight-itinerary a {
+    padding-inline: 6px;
+  }
+  .sky-flight-toolbar {
+    gap: 10px;
+    padding-inline: 20px;
+  }
+  .sky-flight-copy {
+    width: 49%;
+    padding: 28px;
+  }
+}
+@media (max-width: 800px) {
+  .sky-flight-journey {
+    --flight-toolbar-height: 106px;
+    --flight-header-height: 78px;
+  }
+  .sky-flight-toolbar {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding: 6px 20px;
+  }
+  .sky-flight-journey-name {
+    display: block;
+    flex: 1;
+    font-size: 18px;
+  }
+  .sky-flight-motion-control {
+    font-size: 10px;
+  }
+  .sky-flight-itinerary {
+    order: 3;
+    width: 100%;
+    margin: 0;
+  }
+  .sky-flight-itinerary a {
+    padding-inline: 10px;
+  }
+  .sky-flight-stage {
+    height: 26svh;
+    min-height: 160px;
+    z-index: 2;
+    background: #c1d8e5 var(--sky-clouds) center / cover;
+  }
+  .sky-flight-scene-rail {
+    inset: 0;
+  }
+  .sky-flight-scene-caption {
+    bottom: 8px;
+    left: 20px;
+    right: 20px;
+  }
+  .sky-flight-scene-caption span:last-child {
+    display: none;
+  }
+  .sky-flight-chapters {
+    margin-top: 0;
+  }
+  .sky-flight-chapter {
+    min-height: 0;
+    padding: 32px 20px;
+    scroll-margin-top: calc(
+      var(--flight-header-height) + var(--flight-toolbar-height) + 26svh + 24px
+    );
+  }
+  .sky-flight-copy {
+    width: 100%;
+    padding: 28px;
+  }
+  .site-shell .sky-flight-copy h1 {
+    max-width: 12ch;
+    font-size: clamp(58px, 11vw, 80px);
+  }
+  .site-shell .sky-flight-copy h2 {
+    font-size: clamp(38px, 7vw, 54px);
+  }
+  .sky-flight-stage .sky-flight-static img {
+    height: 100%;
+    max-height: 100%;
+    width: auto;
+    max-width: 100%;
+  }
+  .sky-flight-stage .sky-flight-static > span {
+    display: none;
+  }
+  .sky-flight-plan-list article {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .sky-flight-plan-list .site-secondary-button {
+    width: fit-content;
+  }
+  .sky-flight-copy .site-school-plan {
+    grid-template-columns: 1fr;
+  }
+  .sky-flight-copy .site-school-mark {
+    display: none;
+  }
+  .sky-flight-copy .site-school-plan > div:not(.site-feature-index),
+  .sky-flight-copy .site-school-plan .school-plan-actions {
+    grid-column: 1;
+  }
+  .sky-flight-journey[data-motion="off"] .sky-flight-chapter {
+    scroll-margin-top: calc(
+      var(--flight-header-height) + var(--flight-toolbar-height) + 24px
+    );
+  }
+}
+@media (max-width: 700px) {
+  .sky-flight-journey {
+    --flight-header-height: 68px;
+  }
+}
+@media (max-width: 480px) {
+  .sky-flight-toolbar {
+    padding-inline: 12px;
+  }
+  .sky-flight-journey-name {
+    font-size: 17px;
+  }
+  .sky-flight-chapter {
+    padding: 24px 12px;
+  }
+  .sky-flight-copy,
+  .sky-flight-chapter--wide .sky-flight-copy {
+    padding: 24px 20px;
+  }
+  .site-shell .sky-flight-copy h1 {
+    font-size: clamp(52px, 14vw, 68px);
+  }
+  .site-shell .sky-flight-copy h2 {
+    font-size: 38px;
+  }
+  .sky-flight-kicker {
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+  .sky-flight-example {
+    padding: 16px;
+  }
+  .sky-flight-actions .site-primary-button {
+    width: 100%;
+  }
+  .sky-flight-stage {
+    min-height: 140px;
+    height: 23svh;
+  }
+  .sky-flight-chapter {
+    scroll-margin-top: calc(174px + 23svh + 20px);
+  }
+}
+@media (max-height: 560px) and (max-width: 950px) {
+  .sky-flight-stage {
+    position: relative;
+    top: auto;
+    height: 170px;
+    min-height: 0;
+  }
+  .sky-flight-chapters {
+    margin-top: 0;
+  }
+  .sky-flight-chapter {
+    min-height: 0;
+    padding-block: 28px;
+  }
+  .sky-flight-copy {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-flight-stage {
+    position: relative;
+    top: auto;
+    min-height: 0;
+  }
+  .sky-flight-chapters {
+    margin-top: 0;
+  }
+  .sky-flight-chapter {
+    min-height: 0;
+  }
+  .sky-flight-journey :is(button, a) {
+    transition: none;
+  }
+  .sky-flight-journey :is(button, a):active {
+    transform: none;
+  }
+}

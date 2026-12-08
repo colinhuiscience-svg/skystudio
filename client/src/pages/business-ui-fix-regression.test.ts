@@ -23,7 +23,7 @@ const f = vi.hoisted(() => ({
   })),
   navigate: vi.fn(),
 }));
-vi.mock("react", async (importOriginal) => {
+vi.mock("react", async importOriginal => {
   const actual = await importOriginal<typeof import("react")>();
   return {
     ...actual,
@@ -119,7 +119,7 @@ function renderBusinessPart(page: any, part: string) {
   f.effects = [];
   const root = BusinessSite({ page });
   const node = nodes(root).find(
-    (n) => typeof n.type === "function" && n.type.name === part,
+    n => typeof n.type === "function" && n.type.name === part
   );
   if (!node) throw Error(`Missing real component ${part}`);
   tree = node.type(node.props);
@@ -133,17 +133,17 @@ function renderStatus() {
 }
 function button(label: string) {
   const found = nodes().find(
-    (n) => n.type === "button" && text(n).includes(label),
+    n => n.type === "button" && text(n).includes(label)
   );
   if (!found) throw Error(`Missing button ${label}`);
   return found;
 }
 function testerField(label: string) {
   const found = nodes().find(
-    (n) => n.type === "label" && text(n).includes(label),
+    n => n.type === "label" && text(n).includes(label)
   );
   if (!found) throw Error(`Missing label ${label}`);
-  return nodes(found).find((n) => n.type === "input" || n.type === "textarea")!;
+  return nodes(found).find(n => n.type === "input" || n.type === "textarea")!;
 }
 function changeTester(label: string, value: string | boolean) {
   testerField(label).props.onChange({
@@ -210,7 +210,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(() => {
       throw Error("Unconfigured network interception: no live calls allowed");
-    }),
+    })
   );
 });
 afterEach(() => {
@@ -236,6 +236,18 @@ describe("business-ui-fix: passing public control and content checks", () => {
       "/dashboard",
       "/status",
       "/legal/terms",
+      "/legal/ai",
+      "/legal/refunds",
+      "/flight/CREDITS.md",
+      "#runway",
+      "#heading",
+      "#evidence",
+      "#guidance",
+      "#wingmate",
+      "#education",
+      "#pricing",
+      "#faq",
+      "#landing",
     ]);
     for (const page of [
       "home",
@@ -251,7 +263,7 @@ describe("business-ui-fix: passing public control and content checks", () => {
       f.slots = [];
       f.cursor = 0;
       const html = renderToStaticMarkup(
-        React.createElement(BusinessSite, { page }),
+        React.createElement(BusinessSite, { page })
       );
       expect(html).toContain("<h1");
       for (const match of html.matchAll(/<a\b[^>]*href="([^"]*)"/g)) {
@@ -259,8 +271,10 @@ describe("business-ui-fix: passing public control and content checks", () => {
         expect(
           valid.has(href) ||
             href === "https://luma.com/pieg596q" ||
+            href === "https://poly.pizza/m/7cvx6ex-xfL" ||
+            href === "https://creativecommons.org/licenses/by/3.0/" ||
             (href.startsWith("mailto:") &&
-              href.split("?")[0] === "mailto:colinbearrr@icloud.com"),
+              href.split("?")[0] === "mailto:colinbearrr@icloud.com")
         ).toBe(true);
       }
       expect(html).toContain("sky-butler-logo.png");
@@ -272,7 +286,7 @@ describe("business-ui-fix: passing public control and content checks", () => {
       f.slots = [];
       f.cursor = 0;
       const html = renderToStaticMarkup(
-        React.createElement(BusinessSite, { page }),
+        React.createElement(BusinessSite, { page })
       );
       for (let version = 1; version <= 13; version++)
         expect(html).toMatch(new RegExp(`>V${version}<`));
@@ -281,17 +295,17 @@ describe("business-ui-fix: passing public control and content checks", () => {
   });
   it("keeps the four intentionally labelled portrait placeholders", () => {
     renderBusinessPart("about", "AboutPage");
-    const portraits = nodes().filter((n) => n.props.role === "img");
+    const portraits = nodes().filter(n => n.props.role === "img");
     expect(portraits).toHaveLength(4);
-    expect(portraits.map((n) => n.props["aria-label"])).toEqual(
+    expect(portraits.map(n => n.props["aria-label"])).toEqual(
       ["01", "02", "03", "04"].map(
-        (n) => `Portrait placeholder for team member ${n}`,
-      ),
+        n => `Portrait placeholder for team member ${n}`
+      )
     );
   });
   it("keeps Luma RSVP safe and the contest deliberately disabled", () => {
     renderBusinessPart("events", "EventsPage");
-    const rsvp = nodes().find((n) => n.type === "a")!;
+    const rsvp = nodes().find(n => n.type === "a")!;
     expect(rsvp.props.href).toBe("https://luma.com/pieg596q");
     expect(rsvp.props.target).toBe("_blank");
     expect(rsvp.props.rel).toBe("noopener noreferrer");
@@ -300,25 +314,25 @@ describe("business-ui-fix: passing public control and content checks", () => {
   });
   it("toggles mobile navigation both ways with matching expanded state", () => {
     renderBusinessPart("home", "PublicHeader");
-    let toggle = nodes().find((n) => n.type === "button")!;
+    let toggle = nodes().find(n => n.type === "button")!;
     expect(toggle.props["aria-expanded"]).toBe(false);
     toggle.props.onClick();
     renderBusinessPart("home", "PublicHeader");
-    toggle = nodes().find((n) => n.type === "button")!;
+    toggle = nodes().find(n => n.type === "button")!;
     expect(toggle.props["aria-expanded"]).toBe(true);
-    expect(nodes().find((n) => n.type === "nav")!.props.className).toContain(
-      "open",
+    expect(nodes().find(n => n.type === "nav")!.props.className).toContain(
+      "open"
     );
     toggle.props.onClick();
     renderBusinessPart("home", "PublicHeader");
-    expect(
-      nodes().find((n) => n.type === "button")!.props["aria-expanded"],
-    ).toBe(false);
+    expect(nodes().find(n => n.type === "button")!.props["aria-expanded"]).toBe(
+      false
+    );
   });
   it("all nine FAQ controls expand exclusively and can be collapsed", () => {
     renderBusinessPart("help", "HelpPage");
     const labels = nodes()
-      .filter((n) => n.type === "button")
+      .filter(n => n.type === "button")
       .map(text);
     expect(labels).toHaveLength(9);
     for (const label of labels) {
@@ -329,14 +343,14 @@ describe("business-ui-fix: passing public control and content checks", () => {
       button(label).props.onClick();
       renderBusinessPart("help", "HelpPage");
       expect(
-        nodes().filter((n) => n.type === "button" && n.props["aria-expanded"]),
+        nodes().filter(n => n.type === "button" && n.props["aria-expanded"])
       ).toHaveLength(1);
       expect(button(label).props["aria-expanded"]).toBe(true);
-      expect(nodes().filter((n) => n.type === "p").length).toBeGreaterThan(0);
+      expect(nodes().filter(n => n.type === "p").length).toBeGreaterThan(0);
       button(label).props.onClick();
       renderBusinessPart("help", "HelpPage");
       expect(
-        nodes().filter((n) => n.type === "button" && n.props["aria-expanded"]),
+        nodes().filter(n => n.type === "button" && n.props["aria-expanded"])
       ).toHaveLength(0);
     }
   });
@@ -353,7 +367,7 @@ describe("business-ui-fix: passing public control and content checks", () => {
       "missing-policy",
     ]) {
       expect(() =>
-        renderToStaticMarkup(React.createElement(Legal, { section })),
+        renderToStaticMarkup(React.createElement(Legal, { section }))
       ).not.toThrow();
     }
   });
@@ -367,7 +381,7 @@ describe("business-ui-fix: passing public control and content checks", () => {
     changeTester("I agree to be contacted", true);
     expect(button("Join the beta registry").props.disabled).toBe(false);
     nodes()
-      .find((n) => n.type === "form")!
+      .find(n => n.type === "form")!
       .props.onSubmit({ preventDefault: vi.fn() });
     expect(f.sent[0]).toEqual({
       track: "beta",
@@ -396,7 +410,7 @@ describe("business-ui-fix: passing public control and content checks", () => {
       f.status.data.registration = { status };
       renderBusinessPart("testers", "TestersPage");
       expect(text()).toContain(`Current status: ${status}`);
-      expect(nodes().find((n) => n.type === "form")).toBeUndefined();
+      expect(nodes().find(n => n.type === "form")).toBeUndefined();
     }
   });
   it("shows healthy core without certifying launch for the intentional 503 readiness contract", async () => {
@@ -434,9 +448,9 @@ describe("business-ui-fix: passing public control and content checks", () => {
       (_url, init) =>
         new Promise((_resolve, reject) => {
           init!.signal!.addEventListener("abort", () =>
-            reject(Error("aborted")),
+            reject(Error("aborted"))
           );
-        }),
+        })
     );
     renderStatus();
     f.effects[0]();
@@ -484,7 +498,7 @@ describe("business-ui-fix: confirmed defect regressions", () => {
       "__proto__",
       "valueOf",
       "hasOwnProperty",
-    ].flatMap((section) => {
+    ].flatMap(section => {
       try {
         renderToStaticMarkup(React.createElement(Legal, { section }));
         return [];
@@ -505,13 +519,12 @@ describe("business-ui-fix: confirmed defect regressions", () => {
     };
     renderBusinessPart("testers", "TestersPage");
     expect(text()).not.toContain(
-      "Enter a valid beta invite code during signup",
+      "Enter a valid beta invite code during signup"
     );
     expect(
       nodes().some(
-        (n) =>
-          n.type === "button" && /retry|try again|check again/i.test(text(n)),
-      ),
+        n => n.type === "button" && /retry|try again|check again/i.test(text(n))
+      )
     ).toBe(true);
   });
   it("B2-loading: eligibility instructions must not be rendered while the status is unresolved", () => {
@@ -521,7 +534,7 @@ describe("business-ui-fix: confirmed defect regressions", () => {
     renderBusinessPart("testers", "TestersPage");
     expect(text()).toContain("Checking your account");
     expect(text()).not.toContain(
-      "Enter a valid beta invite code during signup",
+      "Enter a valid beta invite code during signup"
     );
   });
   it("B3: valid HTML one-character fields must be blocked locally rather than produce an unexplained permanent API failure", async () => {
@@ -534,7 +547,7 @@ describe("business-ui-fix: confirmed defect regressions", () => {
     // Nonempty fields must also satisfy the real server bounds, even on a direct callback.
     expect(testerField("Device / platform").props.required).toBe(true);
     nodes()
-      .find((n) => n.type === "form")!
+      .find(n => n.type === "form")!
       .props.onSubmit({ preventDefault: vi.fn() });
     expect(f.sent).toEqual([]);
     renderBusinessPart("testers", "TestersPage");
@@ -583,7 +596,7 @@ describe("business-ui-fix: confirmed defect regressions", () => {
     changeTester("Availability", "monthly");
     changeTester("I agree to be contacted", true);
     nodes()
-      .find((n) => n.type === "form")!
+      .find(n => n.type === "form")!
       .props.onSubmit({ preventDefault: vi.fn() });
     f.refetch.mockImplementationOnce(async () => {
       f.status.isError = true;
@@ -597,7 +610,7 @@ describe("business-ui-fix: confirmed defect regressions", () => {
     renderBusinessPart("testers", "TestersPage");
     expect(f.status.isError).toBe(true);
     expect(text()).toContain("You are on the beta waitlist");
-    expect(nodes().find((n) => n.type === "form")).toBeUndefined();
+    expect(nodes().find(n => n.type === "form")).toBeUndefined();
   });
   it("B5: malformed readiness booleans must never certify launch gates", async () => {
     vi.mocked(fetch).mockResolvedValue({
@@ -614,7 +627,7 @@ describe("business-ui-fix: confirmed defect regressions", () => {
     renderStatus();
     expect({
       certifiesLaunch: text().includes(
-        "Launch gates have been explicitly verified",
+        "Launch gates have been explicitly verified"
       ),
       marksStringFalseAsPassed: text().includes("This specific check passed"),
     }).toEqual({ certifiesLaunch: false, marksStringFalseAsPassed: false });
@@ -633,23 +646,25 @@ describe("business-ui-fix: confirmed defect regressions", () => {
     expect(() => renderToStaticMarkup(tree)).not.toThrow();
   });
   it("B6: create-workspace CTA must select the existing signup deep link", () => {
-    renderBusinessPart("home", "HomePage");
-    const cta =
-      nodes().find((n) => text(n) === "Create your workspace ") ||
-      nodes().find((n) => n.props.className === "site-primary-button");
-    expect(cta!.props.href).toBe("/auth#signup");
+    const html = renderToStaticMarkup(
+      React.createElement(BusinessSite, { page: "home" })
+    );
+    expect(html).toMatch(
+      /href="\/auth#signup"[^>]*class="site-primary-button"/
+    );
+    expect(html).toContain("Enter the beta with your invite code");
     const authSource = readFileSync(
       new URL("./Auth.tsx", import.meta.url),
-      "utf8",
+      "utf8"
     );
     expect(authSource).toContain('window.location.hash === "#signup"');
   });
   it("B7: FAQ disclosures must expose a control-to-answer association", () => {
     renderBusinessPart("help", "HelpPage");
-    for (const b of nodes().filter((n) => n.type === "button")) {
+    for (const b of nodes().filter(n => n.type === "button")) {
       expect(b.props["aria-controls"]).toBeTruthy();
-      expect(nodes().some((n) => n.props.id === b.props["aria-controls"])).toBe(
-        true,
+      expect(nodes().some(n => n.props.id === b.props["aria-controls"])).toBe(
+        true
       );
     }
   });
@@ -697,10 +712,10 @@ describe("business-ui-fix: passing boundary, public-story and negative-state che
     renderStory();
     expect(button("Sound off").props.disabled).toBe(true);
     expect(button("Sound off").props["aria-label"]).toBe(
-      "Sound effects unavailable",
+      "Sound effects unavailable"
     );
-    expect(nodes().find((n) => n.type === "canvas")!.props["aria-hidden"]).toBe(
-      "true",
+    expect(nodes().find(n => n.type === "canvas")!.props["aria-hidden"]).toBe(
+      "true"
     );
   });
   it("sound requires an explicit click, toggles off and closes its context", () => {
@@ -732,7 +747,7 @@ describe("business-ui-fix: passing boundary, public-story and negative-state che
       () =>
         new Promise((_resolve, reject) => {
           rejectFirst = reject;
-        }),
+        })
     );
     let calls = 0;
     (window as any).AudioContext = function () {
@@ -761,7 +776,7 @@ describe("business-ui-fix: passing boundary, public-story and negative-state che
       () =>
         new Promise((_resolve, reject) => {
           rejectResume = reject;
-        }),
+        })
     );
     (window as any).AudioContext = function () {
       return audio;
@@ -788,7 +803,7 @@ describe("business-ui-fix: passing boundary, public-story and negative-state che
     f.status.data.registration = { status: "waitlist" };
     renderBusinessPart("testers", "TestersPage");
     expect(text()).toContain("Beta registration received");
-    expect(nodes().find((n) => n.type === "form")).toBeUndefined();
+    expect(nodes().find(n => n.type === "form")).toBeUndefined();
   });
   it("matches actual server registration length boundaries without touching the mocked DB", async () => {
     const payload = {
@@ -807,13 +822,13 @@ describe("business-ui-fix: passing boundary, public-story and negative-state che
       ["interests", 1000],
     ] as const) {
       await expect(
-        caller().testers.register({ ...payload, [key]: "x".repeat(max) }),
+        caller().testers.register({ ...payload, [key]: "x".repeat(max) })
       ).resolves.toMatchObject({ status: "waitlist" });
       await expect(
-        caller().testers.register({ ...payload, [key]: "x".repeat(max + 1) }),
+        caller().testers.register({ ...payload, [key]: "x".repeat(max + 1) })
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
       await expect(
-        caller().testers.register({ ...payload, [key]: "x" }),
+        caller().testers.register({ ...payload, [key]: "x" })
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     }
     // Calls that pass validation reach only the explicit spy, never real db/registerTester.
@@ -824,8 +839,8 @@ describe("business-ui-fix: passing boundary, public-story and negative-state che
 describe("business-ui-fix: targeted safety and accessibility regressions", () => {
   it("mobile navigation links its toggle and returns focus on Escape without trapping Tab", () => {
     renderBusinessPart("home", "PublicHeader");
-    const toggle = nodes().find((n) => n.type === "button")!;
-    const nav = nodes().find((n) => n.type === "nav")!;
+    const toggle = nodes().find(n => n.type === "button")!;
+    const nav = nodes().find(n => n.type === "nav")!;
     expect(nav.props.id).toBeTruthy();
     expect(toggle.props["aria-controls"]).toBe(nav.props.id);
     const focus = vi.fn();
@@ -833,7 +848,7 @@ describe("business-ui-fix: targeted safety and accessibility regressions", () =>
     toggle.props.ref.current = { focus };
     toggle.props.onClick();
     renderBusinessPart("home", "PublicHeader");
-    const header = nodes().find((n) => n.type === "header")!;
+    const header = nodes().find(n => n.type === "header")!;
     const preventDefault = vi.fn();
     expect(header.props.onKeyDown).toBeTypeOf("function");
     header.props.onKeyDown({ key: "Tab", preventDefault });
@@ -841,34 +856,34 @@ describe("business-ui-fix: targeted safety and accessibility regressions", () =>
     expect(focus).not.toHaveBeenCalled();
     header.props.onKeyDown({ key: "Escape", preventDefault });
     renderBusinessPart("home", "PublicHeader");
-    expect(
-      nodes().find((n) => n.type === "button")!.props["aria-expanded"],
-    ).toBe(false);
+    expect(nodes().find(n => n.type === "button")!.props["aria-expanded"]).toBe(
+      false
+    );
     expect(focus).toHaveBeenCalledOnce();
     expect(preventDefault).toHaveBeenCalledOnce();
   });
   it("mobile navigation closes after a navigation selection and when its page changes", () => {
     renderBusinessPart("home", "PublicHeader");
     nodes()
-      .find((n) => n.type === "button")!
+      .find(n => n.type === "button")!
       .props.onClick();
     renderBusinessPart("home", "PublicHeader");
     nodes()
-      .find((n) => n.type === "nav")!
+      .find(n => n.type === "nav")!
       .props.onClick();
     renderBusinessPart("home", "PublicHeader");
-    expect(
-      nodes().find((n) => n.type === "button")!.props["aria-expanded"],
-    ).toBe(false);
+    expect(nodes().find(n => n.type === "button")!.props["aria-expanded"]).toBe(
+      false
+    );
     nodes()
-      .find((n) => n.type === "button")!
+      .find(n => n.type === "button")!
       .props.onClick();
     renderBusinessPart("pricing", "PublicHeader");
     for (const effect of f.effects) effect();
     renderBusinessPart("pricing", "PublicHeader");
-    expect(
-      nodes().find((n) => n.type === "button")!.props["aria-expanded"],
-    ).toBe(false);
+    expect(nodes().find(n => n.type === "button")!.props["aria-expanded"]).toBe(
+      false
+    );
   });
   it("registry eligibility retry invokes the intercepted status refetch", () => {
     eligible();
@@ -877,9 +892,9 @@ describe("business-ui-fix: targeted safety and accessibility regressions", () =>
     renderBusinessPart("testers", "TestersPage");
     button("Retry").props.onClick();
     expect(f.refetch).toHaveBeenCalledOnce();
-    expect(nodes().find((n) => n.type === "form")).toBeUndefined();
+    expect(nodes().find(n => n.type === "form")).toBeUndefined();
     expect(text()).not.toContain(
-      "Enter a valid beta invite code during signup",
+      "Enter a valid beta invite code during signup"
     );
   });
   it("registry auth pending/error do not impersonate a confirmed logged-out account", () => {
@@ -905,7 +920,7 @@ describe("business-ui-fix: targeted safety and accessibility regressions", () =>
     f.status.isError = true;
     renderBusinessPart("testers", "TestersPage");
     expect(text()).toContain("Current status: accepted");
-    expect(nodes().find((n) => n.type === "form")).toBeUndefined();
+    expect(nodes().find(n => n.type === "form")).toBeUndefined();
   });
   it("confirmed registration survives rejected refetch without sharing completion with another account", async () => {
     eligible();
@@ -915,7 +930,7 @@ describe("business-ui-fix: targeted safety and accessibility regressions", () =>
     changeTester("Availability", "xx");
     changeTester("I agree to be contacted", true);
     nodes()
-      .find((n) => n.type === "form")!
+      .find(n => n.type === "form")!
       .props.onSubmit({ preventDefault: vi.fn() });
     f.refetch.mockRejectedValueOnce(Error("offline"));
     f.mutationData = { id: 1, status: "waitlist", track: "beta" };
@@ -923,7 +938,7 @@ describe("business-ui-fix: targeted safety and accessibility regressions", () =>
     await flush();
     renderBusinessPart("testers", "TestersPage");
     expect(text()).toContain("Beta registration received");
-    expect(nodes().find((n) => n.type === "form")).toBeUndefined();
+    expect(nodes().find(n => n.type === "form")).toBeUndefined();
     f.auth.data = { id: 2 };
     renderBusinessPart("testers", "TestersPage");
     expect(text()).not.toContain("Beta registration received");
@@ -937,28 +952,28 @@ describe("business-ui-fix: targeted safety and accessibility regressions", () =>
     changeTester("Availability", "xx");
     changeTester("I agree to be contacted", true);
     nodes()
-      .find((n) => n.type === "form")!
+      .find(n => n.type === "form")!
       .props.onSubmit({ preventDefault: vi.fn() });
     expect(f.sent).toEqual([]);
     changeTester("Device / platform", "xx");
     changeTester("I agree to be contacted", false);
     nodes()
-      .find((n) => n.type === "form")!
+      .find(n => n.type === "form")!
       .props.onSubmit({ preventDefault: vi.fn() });
     expect(f.sent).toEqual([]);
     changeTester("I agree to be contacted", true);
     f.pending = true;
     renderBusinessPart("testers", "TestersPage");
     nodes()
-      .find((n) => n.type === "form")!
+      .find(n => n.type === "form")!
       .props.onSubmit({ preventDefault: vi.fn() });
     expect(f.sent).toEqual([]);
   });
   it("FAQ panels are labelled by their questions and expose their hidden state", () => {
     renderBusinessPart("help", "HelpPage");
-    for (const control of nodes().filter((n) => n.type === "button")) {
+    for (const control of nodes().filter(n => n.type === "button")) {
       const panel = nodes().find(
-        (n) => n.props.id === control.props["aria-controls"],
+        n => n.props.id === control.props["aria-controls"]
       );
       expect(control.props.id).toBeTruthy();
       expect(panel).toBeDefined();
@@ -1014,10 +1029,10 @@ describe("business-ui-fix: targeted safety and accessibility regressions", () =>
       expect(() => renderToStaticMarkup(tree)).not.toThrow();
       expect(text()).toContain("Service could not be confirmed");
       expect(text()).not.toContain(
-        "Launch gates have been explicitly verified",
+        "Launch gates have been explicitly verified"
       );
       expect(text()).not.toContain("This specific check passed");
       expect(button("Refresh checks").props.disabled).toBe(false);
-    },
+    }
   );
 });

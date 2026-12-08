@@ -1,6 +1,6 @@
 # SKY Studio: Pilot Your Thinking
 
-**Proposed 8 December 2026. Awaiting approval, not implemented.** Dashboard checks and confirmed reliability repairs are independently authorized. Approval of this plan would not authorize publication, a provider change or a database migration.
+**Approved 8 December 2026 by the user's “Build”; implemented as an unpublished homepage.** Dashboard checks and confirmed reliability repairs are independently authorized. This approval does not authorize publication, a provider change or a database migration.
 
 The previous approved plan is preserved in `docs/plan-before-flight-20261208.md`. Its product contracts remain the baseline. This proposal replaces the earlier short homepage animation with one continuous public journey that incorporates hero, features, education, pricing and FAQ. The dashboard remains a calm research workspace.
 
@@ -150,11 +150,22 @@ Preserve SKY identity, cloud photography, watermark, existing pages/forms/user d
 
 Dashboard repairs are separate. Healthy HTTP and reachable DB checks do not certify real-account save/reload, email delivery, Stripe, Qwen inference, migration safety or production capacity. Those operational gates remain visible and cannot be converted into marketing claims. This homepage approval does not apply pending annotation migration 0019 or its journal entry.
 
-## Approval requested
+## Approval record
 
-Approve **Pilot Your Thinking**: one continuing aircraft, native-scroll cloud journey, nine connected chapters incorporating all five required homepage sections, optional guide-only AI, accessible mobile/static/reduced-motion alternatives and unchanged product/backend rules. Approval permits a reviewable prototype and connected-homepage implementation, not publication. Alternatively, identify a scene, tone or motion level to change first.
+The user approved **Pilot Your Thinking** with “Build” on 8 December 2026: one continuing aircraft, native-scroll cloud journey, nine connected chapters incorporating all five required homepage sections, optional guide-only AI, accessible mobile/static/reduced-motion alternatives and unchanged product/backend rules. Approval permits a reviewable prototype and connected-homepage implementation, not publication.
 
 ## Asset references
 
 [1]: https://poly.pizza/m/7cvx6ex-xfL "Small Airplane by Vojtěch Balák, OBJ/GLTF and CC BY 3.0"
 [2]: https://poly.pizza/m/8ciDd9k8wha "Airplane by Poly by Google, OBJ/GLTF and CC BY 3.0"
+
+
+## Implementation record — 8 December 2026
+
+All nine chapters are implemented in `client/src/components/flight-journey/`. `BusinessSite.tsx` supplies the existing FAQ answers and retains every focused public route, header/footer and account action. The existing public individual pricing facts are shared between the homepage and pricing page through `publicPricing.ts`; server-owned entitlements and billing are unchanged. `SchoolEducationPlan` is reused unchanged. The old Three.js story is no longer mounted by the homepage, so only one aircraft canvas is possible.
+
+The selected aircraft is Small Airplane by Vojtěch Balák, CC BY 3.0. The local GLB is 36,200 bytes, has 584 triangles, no external textures/buffers and no required extensions. Its source poster and required attribution are retained; red trim is adapted to SKY blue in the renderer. Total downloaded aircraft/model-poster assets are 419,880 bytes before transport compression. No AI video, paid generation or live marketing model request was used.
+
+Native section geometry drives reversible poses, with an optional final-section extent for the landing. Coordinates 6–8 hold the same airborne pose throughout pricing and FAQ. Only the final chapter descends, from 8.35–8.85 to a resting endpoint 9. The wingmate exists visually only during chapter 4. The itinerary reading line accounts for actual sticky mobile chrome, not a fixed viewport fraction alone. Reading mode retains the current chapter position and removes pinning; OS reduced motion is respected.
+
+One bounded read-only integration review found mobile itinerary alignment and a legacy school-grid cascade conflict; both received scoped repairs. Geometry and rendering regressions, disconnected app tests, TypeScript, build and HTTP observations are recorded in `SKY-FLIGHT-BUILD-20261208.md`. No new homepage browser acceptance, physical iPhone check, real-account/provider test or frame-rate certification is claimed. External release gates and pending migration0019/journal remain unchanged. The build is saved only to the canonical Manus repository with auto-publish false.
