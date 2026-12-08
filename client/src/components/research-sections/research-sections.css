@@ -21,6 +21,25 @@
   pointer-events: none;
   z-index: 1;
 }
+@media (min-width: 701px) and (prefers-reduced-motion: no-preference) {
+  .sky-research-home[data-blending="on"][data-motion="on"]
+    .sky-research-canvas {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0%,
+      #000 14%,
+      #000 86%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0%,
+      #000 14%,
+      #000 86%,
+      transparent 100%
+    );
+  }
+}
 .sky-research-controls {
   display: flex;
   justify-content: flex-end;

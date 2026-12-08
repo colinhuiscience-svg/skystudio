@@ -16,6 +16,7 @@ import SchoolEducationPlan, {
 import { PUBLIC_PLANS } from "@/components/flight-journey/publicPricing";
 import { RESEARCH_SUBJECTS, sectionSide } from "./sectionMotion";
 import { OBJECT_ACTIONS } from "./objectActions";
+import { useSectionBlend } from "./useSectionBlend";
 import "./research-sections.css";
 const SectionRenderer = lazy(() => import("./SectionRenderer"));
 class RenderBoundary extends Component<
@@ -113,6 +114,7 @@ export default function ResearchHome({
   const rootRef = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
   const [reduced, setReduced] = useState(false);
+  useSectionBlend(rootRef, paused || reduced);
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => setReduced(query.matches);
