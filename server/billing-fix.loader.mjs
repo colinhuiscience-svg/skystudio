@@ -94,6 +94,22 @@ async function load(id) {
       sql: mock.tagged,
     });
   else if (id === "@trpc/server") mod = synthetic(id, { TRPCError });
+  else if (id === "@shared/articleReactions")
+    mod = synthetic(id, {
+      ARTICLE_REACTION_KEYS: ["support", "curious", "useful", "inspiring"],
+      ARTICLE_REACTION_EMOJI: {
+        support: "❤️",
+        curious: "🔎",
+        useful: "💡",
+        inspiring: "✨",
+      },
+      ARTICLE_REACTION_LABELS: {
+        support: "Support",
+        curious: "Curious",
+        useful: "Useful",
+        inspiring: "Inspiring",
+      },
+    });
   else if (id === "drizzle-orm/mysql2")
     mod = synthetic(id, { drizzle: forbidden });
   else if (id === "mysql2/promise")

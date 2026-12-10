@@ -135,6 +135,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .sky-article-top { display: flex; justify-content: space-between; gap: 15px; align-items: flex-start; }
 .sky-article h3 { font-family: var(--font-display), sans-serif; letter-spacing: -.03em; font-size: 19px; line-height: 1.17; margin: 7px 0 8px; }
 .sky-article-excerpt { color: #647378; font-size: 12px; line-height: 1.6; max-width: 780px; margin: 0 0 14px; }
+.sky-article-reactions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 13px; }
+.sky-article-reactions.compact { margin-top: 12px; margin-bottom: 0; }
+.sky-reaction-note { color: #6b7c81; font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+.sky-reaction-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.sky-reaction-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 999px; padding: 5px 8px; background: rgba(255,255,255,.72); color: var(--ink-soft); font-size: 11px; cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .15s ease; }
+.sky-reaction-btn:hover { border-color: var(--sky-deep); background: #f3fafc; }
+.sky-reaction-btn:active { transform: scale(.97); }
+.sky-reaction-btn.selected { border-color: var(--sky-deep); background: var(--sky); color: var(--ink); font-weight: 800; }
+.sky-reaction-btn:disabled { cursor: wait; opacity: .62; }
+.sky-reaction-error { color: #9b3f3f; font-size: 10px; font-weight: 700; }
 .sky-article-meta { font-family: var(--font-meta); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #7b888a; font-size: 11px; }
 .sky-article-meta .dot { color: #b3bfbe; }
 .sky-article-score { min-width: 73px; text-align: right; color: #698087; font-size: 10px; }

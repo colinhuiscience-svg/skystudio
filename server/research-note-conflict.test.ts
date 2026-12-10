@@ -15,6 +15,13 @@ import {
 
 vi.mock("../drizzle/schema", () => ({
   ...schema,
+  articleReactions: new Proxy(
+    { $name: "articleReactions" },
+    {
+      get: (target, key: string) =>
+        key === "$name" ? target.$name : { table: "articleReactions", key },
+    }
+  ),
   paperAnnotationOperations: new Proxy(
     { $name: "paperAnnotationOperations" },
     {

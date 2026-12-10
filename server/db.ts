@@ -16,6 +16,7 @@ import { createPool, type Pool } from "mysql2/promise";
 import { createHash, randomUUID } from "node:crypto";
 import {
   articles,
+  articleReactions,
   articleRevisions,
   betaFeedback,
   betaInvites,
@@ -54,6 +55,11 @@ import {
   measuredStorageBytes,
   storageError,
 } from "./storageBudget";
+import {
+  ARTICLE_REACTION_EMOJI,
+  ARTICLE_REACTION_KEYS,
+  type ArticleReactionKey,
+} from "@shared/articleReactions";
 
 let _db: MySql2Database<Record<string, unknown>> | null = null;
 let _pool: Pool | null = null;
@@ -1138,7 +1144,18 @@ function parseTags(tags: string | null) {
       : [];
   }
 }
-function mapArticle(row: any, feedbackCount = 0) {
+export type ArticleReactionProjection = {
+  key: ArticleReactionKey;
+  emoji: string;
+  count: number;
+  selected: boolean;
+};
+
+function mapArticle(
+  row: any,
+  feedbackCount = 0,
+  reactions: ArticleReactionProjection[] = []
+) {
   return {
     id: row.article.id,
     title: row.article.title,
@@ -1158,6 +1175,7 @@ function mapArticle(row: any, feedbackCount = 0) {
     authorAccent: profileAppearance(row.user).profileAccent,
     time: row.article.publishedAt || row.article.createdAt,
     feedback: Number(feedbackCount),
+    reactions,
     score: null,
     status: row.article.status,
     moderationHidden: Boolean(row.article.moderationHidden),
@@ -1165,6 +1183,60 @@ function mapArticle(row: any, feedbackCount = 0) {
       ? row.article.moderationReason
       : null,
   };
+}
+
+async function listArticleReactionProjections(
+  articleIds: number[],
+  viewerId?: number,
+  connection?: DbTransaction | NonNullable<Awaited<ReturnType<typeof getDb>>>
+) {
+  if (!articleIds.length) return new Map<number, ArticleReactionProjection[]>();
+  const db = connection || (await getDb());
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  const counts = await db
+    .select({
+      articleId: articleReactions.articleId,
+      reactionKey: articleReactions.reactionKey,
+      count: sql<number>`count(*)`,
+    })
+    .from(articleReactions)
+    .where(inArray(articleReactions.articleId, articleIds))
+    .groupBy(articleReactions.articleId, articleReactions.reactionKey);
+  const selected = viewerId
+    ? await db
+        .select({
+          articleId: articleReactions.articleId,
+          reactionKey: articleReactions.reactionKey,
+        })
+        .from(articleReactions)
+        .where(
+          and(
+            eq(articleReactions.userId, viewerId),
+            inArray(articleReactions.articleId, articleIds)
+          )
+        )
+    : [];
+  const selectedSet = new Set(
+    selected.map(row => `${row.articleId}:${row.reactionKey}`)
+  );
+  const result = new Map<number, ArticleReactionProjection[]>();
+  for (const articleId of articleIds) {
+    result.set(
+      articleId,
+      ARTICLE_REACTION_KEYS.map(key => {
+        const row = counts.find(
+          item => item.articleId === articleId && item.reactionKey === key
+        );
+        return {
+          key,
+          emoji: ARTICLE_REACTION_EMOJI[key],
+          count: Number(row?.count || 0),
+          selected: selectedSet.has(`${articleId}:${key}`),
+        };
+      })
+    );
+  }
+  return result;
 }
 
 // Array-list APIs default to finite legacy pages (100 unless explicitly stated);
@@ -1290,10 +1362,98 @@ export async function listPublishedArticles(
       )
     )
   );
+  const reactions = await listArticleReactionProjections(
+    rows.map(row => row.article.id),
+    viewerId,
+    db
+  );
   return rows.map(row => ({
-    ...mapArticle(row, counts.get(row.article.id) || 0),
+    ...mapArticle(
+      row,
+      counts.get(row.article.id) || 0,
+      reactions.get(row.article.id)
+    ),
     authorBadges: badges.get(row.article.authorId) || [],
   }));
+}
+
+export async function toggleArticleReaction(
+  userId: number,
+  articleId: number,
+  reactionKey: ArticleReactionKey
+) {
+  if (!(ARTICLE_REACTION_KEYS as readonly string[]).includes(reactionKey))
+    throw new Error("ARTICLE_REACTION_INVALID");
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_UNAVAILABLE");
+  return db.transaction(async tx => {
+    await lockActiveUser(tx, userId);
+    const article = (
+      await tx
+        .select({
+          id: articles.id,
+          authorId: articles.authorId,
+          moderationHidden: articles.moderationHidden,
+        })
+        .from(articles)
+        .where(
+          and(eq(articles.id, articleId), eq(articles.status, "published"))
+        )
+        .limit(1)
+        .for("update")
+    )[0];
+    if (!article) throw new Error("ARTICLE_NOT_FOUND");
+    const blockedIds = await getBlockedUserIds(userId, tx);
+    if (
+      (article.moderationHidden && article.authorId !== userId) ||
+      blockedIds.has(article.authorId)
+    )
+      throw new Error("ARTICLE_NOT_FOUND");
+    const existing = (
+      await tx
+        .select({ id: articleReactions.id })
+        .from(articleReactions)
+        .where(
+          and(
+            eq(articleReactions.articleId, articleId),
+            eq(articleReactions.userId, userId),
+            eq(articleReactions.reactionKey, reactionKey)
+          )
+        )
+        .limit(1)
+        .for("update")
+    )[0];
+    const selected = !existing;
+    if (existing) {
+      await tx
+        .delete(articleReactions)
+        .where(eq(articleReactions.id, existing.id));
+    } else {
+      await assertStorageGrowth(
+        tx,
+        "articleReactions",
+        userId,
+        1,
+        payloadBytes(reactionKey)
+      );
+      await tx.insert(articleReactions).values({
+        articleId,
+        userId,
+        reactionKey,
+      });
+    }
+    const projections = await listArticleReactionProjections(
+      [articleId],
+      userId,
+      tx
+    );
+    return {
+      articleId,
+      reactionKey,
+      selected,
+      reactions: projections.get(articleId) || [],
+    };
+  });
 }
 
 export async function getArticleById(id: number, viewerId?: number) {
@@ -1316,8 +1476,9 @@ export async function getArticleById(id: number, viewerId?: number) {
     limit: 100,
     offset: 0,
   });
+  const reactions = await listArticleReactionProjections([id], viewerId, db);
   return {
-    ...mapArticle(rows[0], page.total),
+    ...mapArticle(rows[0], page.total, reactions.get(id)),
     authorBadges: await getUserBadges(rows[0].article.authorId),
     feedback: page.items,
     feedbackTotal: page.total,

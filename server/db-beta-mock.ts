@@ -2,6 +2,7 @@
 export const names = [
   "users",
   "articles",
+  "articleReactions",
   "articleRevisions",
   "betaFeedback",
   "betaInvites",
@@ -113,6 +114,7 @@ export function makeDb(): any {
   const db: any = {
     select(spec?: any) {
       let table: any, condition: any, limit: number | undefined;
+      let groupColumns: any[] = [];
       const joins: any[] = [];
       const q: any = {
         from(t: any) {
@@ -128,6 +130,10 @@ export function makeDb(): any {
           return q;
         },
         orderBy() {
+          return q;
+        },
+        groupBy(...columns: any[]) {
+          groupColumns = columns;
           return q;
         },
         for(mode: string) {
@@ -163,6 +169,41 @@ export function makeDb(): any {
                 (v: any) =>
                   v?.op === "sql" && v.strings.join("").includes("count(")
               );
+            if (groupColumns.length) {
+              const groups = new Map<string, any[]>();
+              for (const ctx of contexts) {
+                const key = JSON.stringify(
+                  groupColumns.map(column => value(column, ctx))
+                );
+                const rows = groups.get(key) || [];
+                rows.push(ctx);
+                groups.set(key, rows);
+              }
+              const groupedContexts = [...groups.values()].map(rows => rows[0]);
+              const groupedResult = countSpec
+                ? groupedContexts.map(ctx => {
+                    const key = JSON.stringify(
+                      groupColumns.map(column => value(column, ctx))
+                    );
+                    const rows = groups.get(key) || [];
+                    return Object.fromEntries(
+                      Object.entries(spec).map(([field, rawExpression]) => {
+                        const expression: any = rawExpression;
+                        return [
+                        field,
+                        expression?.op === "sql" &&
+                        expression.strings.join("").includes("count(")
+                          ? rows.length
+                          : project(expression, ctx),
+                        ];
+                      })
+                    );
+                  })
+                : groupedContexts.map(ctx =>
+                    spec ? project(spec, ctx) : { ...ctx[table.$name] }
+                  );
+              return Promise.resolve(groupedResult).then(resolve, reject);
+            }
             const result = countSpec
               ? [
                   Object.fromEntries(

@@ -5,6 +5,17 @@ import { TRPCError } from "@trpc/server";
 // @ts-expect-error Existing test-only VM loader is JavaScript.
 import { loadIntegratedSource } from "./tests-integration-fix-runtime.mjs";
 export function storageBudgetGlobals(globals: Record<string, any>) {
+  const articleReactions =
+    globals.articleReactions ??
+    new Proxy(
+      { $name: "articleReactions" },
+      {
+        get: (target, key: string) =>
+          key === "$name"
+            ? target.$name
+            : { table: "articleReactions", key },
+      }
+    );
   const paperAnnotationOperations =
     globals.paperAnnotationOperations ??
     new Proxy(
@@ -18,7 +29,7 @@ export function storageBudgetGlobals(globals: Record<string, any>) {
     );
   return loadIntegratedSource(
     "./storageBudget.ts",
-    { ...globals, paperAnnotationOperations, TRPCError },
+    { ...globals, articleReactions, paperAnnotationOperations, TRPCError },
     {}
   );
 }

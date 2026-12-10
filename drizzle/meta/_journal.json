@@ -141,6 +141,13 @@
       "when": 1796658798059,
       "tag": "0019_paper_annotation_operations",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1796877849000,
+      "tag": "0020_article_reactions",
+      "breakpoints": true
     }
   ]
 }

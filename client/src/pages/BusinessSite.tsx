@@ -162,6 +162,13 @@ const updates = [
     title: "The beta remains 13+",
     body: "The owner confirmed that beta signup continues to require users to be 13 or older. Worldwide access is the intended scope; all-age access is a longer-term goal subject to legal review. Email delivery, SKY0.1, support operations, privacy, payments and production capacity still require separate verification before launch.",
   },
+  {
+    version: "V14",
+    date: "10 Dec 2026",
+    label: "Community",
+    title: "Article reactions add lightweight support",
+    body: "Readers can react to published articles with bounded emoji choices. Reactions are support-only, show selected state and totals, and never grant coins, change feedback rewards, or alter article publication.",
+  },
 ];
 
 const events = [

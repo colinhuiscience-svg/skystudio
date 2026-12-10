@@ -38,6 +38,7 @@ import { SKY_LIMITS } from "@shared/validation";
 import type { Request } from "express";
 import { setArticleVisibility, triageBetaBlocker } from "./betaModeration";
 import { isTrustedOrigin } from "./trustedOrigins";
+import { ARTICLE_REACTION_KEYS } from "@shared/articleReactions";
 
 const positiveId = z.number().int().positive();
 const pageInput = z.object({
@@ -433,6 +434,16 @@ export const appRouter = router({
             }
           : undefined;
       }),
+    toggleReaction: protectedProcedure
+      .input(
+        z.object({
+          articleId: positiveId,
+          reactionKey: z.enum(ARTICLE_REACTION_KEYS),
+        })
+      )
+      .mutation(({ ctx, input }) =>
+        db.toggleArticleReaction(ctx.user.id, input.articleId, input.reactionKey)
+      ),
     exportMarkdown: protectedProcedure
       .input(z.object({ id: positiveId }))
       .query(({ ctx, input }) =>

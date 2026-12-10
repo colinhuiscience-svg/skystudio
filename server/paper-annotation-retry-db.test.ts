@@ -16,6 +16,14 @@ import {
 
 vi.mock("../drizzle/schema", () => ({
   ...schema,
+  articleReactions: new Proxy(
+    { $name: "articleReactions" } as Record<string, any>,
+    {
+      get(target, key: string) {
+        return key in target ? target[key] : { table: "articleReactions", key };
+      },
+    }
+  ),
   paperAnnotationOperations: new Proxy(
     { $name: "paperAnnotationOperations" } as Record<string, any>,
     {

@@ -124,6 +124,36 @@ export const articles = mysqlTable(
   })
 );
 
+export const articleReactions = mysqlTable(
+  "articleReactions",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    articleId: int("articleId")
+      .notNull()
+      .references(() => articles.id, { onDelete: "cascade" }),
+    userId: int("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reactionKey: varchar("reactionKey", { length: 24 })
+      .notNull()
+      .$type<"support" | "curious" | "useful" | "inspiring">(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  table => ({
+    articleIdx: index("article_reactions_article_idx").on(
+      table.articleId,
+      table.createdAt
+    ),
+    userIdx: index("article_reactions_user_idx").on(
+      table.userId,
+      table.createdAt
+    ),
+    userArticleReactionIdx: uniqueIndex(
+      "article_reactions_user_article_key_idx"
+    ).on(table.userId, table.articleId, table.reactionKey),
+  })
+);
+
 export const feedback = mysqlTable(
   "feedback",
   {

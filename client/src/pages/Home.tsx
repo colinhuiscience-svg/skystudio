@@ -30,7 +30,14 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { trpc } from "@/lib/trpc";
 import { formatAiError } from "@/lib/aiErrors";
@@ -68,6 +75,12 @@ import FeedbackReviewPanel, {
   SafetyControls,
 } from "@/components/FeedbackReviewPanel";
 import SchoolEducationPlan from "@/components/SchoolEducationPlan";
+import {
+  ARTICLE_REACTION_EMOJI,
+  ARTICLE_REACTION_LABELS,
+  ARTICLE_REACTION_KEYS,
+  type ArticleReactionKey,
+} from "@shared/articleReactions";
 
 function useDirtyNavigationGuard(
   check: () => boolean,
@@ -146,6 +159,12 @@ type FeedArticle = {
   authorDecoration?: string | null;
   authorAccent?: string | null;
   authorBadges?: string[];
+  reactions?: Array<{
+    key: ArticleReactionKey;
+    emoji: string;
+    count: number;
+    selected: boolean;
+  }>;
 };
 type ArticleDetail = Omit<FeedArticle, "feedback"> & {
   feedbackTotal?: number;
@@ -183,6 +202,73 @@ function Badge({
   tone?: "default" | "mint" | "gold" | "dark";
 }) {
   return <span className={`sky-chip ${tone}`}>{children}</span>;
+}
+function ArticleReactionBar({
+  articleId,
+  reactions,
+  compact = false,
+}: {
+  articleId: number;
+  reactions?: FeedArticle["reactions"];
+  compact?: boolean;
+}) {
+  const utils = trpc.useUtils();
+  const toggle = trpc.articles.toggleReaction.useMutation();
+  const [error, setError] = useState("");
+  const values = reactions || ARTICLE_REACTION_KEYS.map(key => ({
+    key,
+    emoji: ARTICLE_REACTION_EMOJI[key],
+    count: 0,
+    selected: false,
+  }));
+  const choose = (event: MouseEvent, key: ArticleReactionKey) => {
+    event.stopPropagation();
+    if (toggle.isPending) return;
+    setError("");
+    toggle.mutate(
+      { articleId, reactionKey: key },
+      {
+        onSuccess: () => {
+          void utils.articles.listPage.invalidate();
+          void utils.articles.list.invalidate();
+          void utils.articles.byId.invalidate({ id: articleId });
+        },
+        onError: () => setError("Support reaction could not be saved. Retry."),
+      }
+    );
+  };
+  return (
+    <div
+      className={`sky-article-reactions${compact ? " compact" : ""}`}
+      aria-label="Article reactions"
+      onClick={event => event.stopPropagation()}
+    >
+      {!compact && (
+        <span className="sky-reaction-note">Support only · no coins</span>
+      )}
+      <div className="sky-reaction-buttons">
+        {values.map(reaction => (
+          <button
+            type="button"
+            className={`sky-reaction-btn${reaction.selected ? " selected" : ""}`}
+            key={reaction.key}
+            aria-label={`${ARTICLE_REACTION_LABELS[reaction.key]} reaction, ${reaction.count} selected`}
+            aria-pressed={reaction.selected}
+            disabled={toggle.isPending}
+            onClick={event => choose(event, reaction.key)}
+          >
+            <span aria-hidden="true">{reaction.emoji}</span>
+            <span>{reaction.count}</span>
+          </button>
+        ))}
+      </div>
+      {error && (
+        <span className="sky-reaction-error" role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
 }
 function formatDate(value: string | Date) {
   return value instanceof Date
@@ -757,6 +843,7 @@ function FeedView({
                   <span className="sky-chip">Research in progress</span>
                 </div>
                 <p className="sky-article-excerpt">{article.excerpt}</p>
+                <ArticleReactionBar articleId={article.id} reactions={article.reactions} />
                 <div className="sky-article-meta">
                   <div
                     className="sky-avatar"
@@ -1435,6 +1522,11 @@ function ArticleView({
           <span className="dot">·</span>
           <span>Published {formatDate(article.time)}</span>
         </div>
+        <ArticleReactionBar
+          articleId={article.id}
+          reactions={article.reactions}
+          compact
+        />
       </div>
       <div className="sky-detail-body">
         <article className="sky-card sky-prose">

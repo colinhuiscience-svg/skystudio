@@ -2,6 +2,7 @@ import { and, eq, gte, or, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import {
   articles,
+  articleReactions,
   articleRevisions,
   betaFeedback,
   conciergeMessages,
@@ -25,6 +26,7 @@ import {
 const MiB = 1024 * 1024;
 export const STORAGE_POLICY = {
   articles: { records: 2_000, bytes: 16 * MiB, hourly: 120 },
+  articleReactions: { records: 10_000, bytes: 2 * MiB, hourly: 600 },
   articleRevisions: { records: 5_000, bytes: 64 * MiB, hourly: 120 },
   savedPapers: { records: 2_000, bytes: 16 * MiB, hourly: 120 },
   researchNotes: { records: 2_000, bytes: 32 * MiB, hourly: 120 },
@@ -63,6 +65,13 @@ const groups = {
       articles.clientDraftId,
       articles.moderationReason,
     ],
+  },
+  articleReactions: {
+    table: articleReactions,
+    owner: articleReactions.userId,
+    id: articleReactions.id,
+    time: articleReactions.createdAt,
+    text: [articleReactions.reactionKey],
   },
   articleRevisions: {
     table: articleRevisions,

@@ -68,6 +68,20 @@ orm.sql = mock.tagged;
 const globals = {
   ...orm,
   ...mock.schema,
+  ARTICLE_REACTION_KEYS: ["support", "curious", "useful", "inspiring"],
+  ARTICLE_REACTION_EMOJI: {
+    support: "❤️",
+    curious: "🔎",
+    useful: "💡",
+    inspiring: "✨",
+  },
+  articleReactions: new Proxy(
+    { $name: "articleReactions" },
+    {
+      get: (target, key) =>
+        key === "$name" ? target.$name : { table: "articleReactions", key },
+    }
+  ),
   paperAnnotationOperations: new Proxy(
     { $name: "paperAnnotationOperations" },
     {
