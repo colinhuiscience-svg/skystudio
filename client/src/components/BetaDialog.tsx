@@ -10,11 +10,27 @@ import {
   useDialogComposition,
 } from "@/components/ui/dialog";
 
+// Tab-memory checks only. Ordinary workspace exits exclude unrelated open dialogs.
+const workspaceDirtyChecks = new Map<object, () => boolean>();
+export function registerWorkspaceDirtyCheck(
+  token: object,
+  check: () => boolean
+) {
+  workspaceDirtyChecks.set(token, check);
+  return () => {
+    workspaceDirtyChecks.delete(token);
+  };
+}
+export function hasWorkspaceDirtyWork() {
+  return [...workspaceDirtyChecks.values()].some(check => check());
+}
+
 export type BetaDialogProps = {
   title: string;
   children: ReactNode;
   onClose: () => void;
   restoreFocus?: HTMLElement | null;
+  dismissDisabled?: boolean;
 };
 
 /** Mount when open; unmount in onClose. Radix owns autofocus, focus trapping and Escape. */
@@ -23,6 +39,7 @@ export default function BetaDialog({
   children,
   onClose,
   restoreFocus,
+  dismissDisabled = false,
 }: BetaDialogProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [opener] = useState<HTMLElement | null>(() =>
@@ -54,7 +71,7 @@ export default function BetaDialog({
       open
       modal
       onOpenChange={open => {
-        if (!open) onClose();
+        if (!open && !dismissDisabled) onClose();
       }}
     >
       <DialogPortal>
@@ -62,7 +79,11 @@ export default function BetaDialog({
           className="sky-modal-backdrop sky-studio-dialog-backdrop"
           style={{ zIndex: 50 }}
         />
-        <BetaDialogContent contentRef={contentRef} title={title}>
+        <BetaDialogContent
+          contentRef={contentRef}
+          title={title}
+          dismissDisabled={dismissDisabled}
+        >
           {children}
         </BetaDialogContent>
       </DialogPortal>
@@ -74,10 +95,12 @@ function BetaDialogContent({
   contentRef,
   title,
   children,
+  dismissDisabled,
 }: {
   contentRef: React.RefObject<HTMLDivElement | null>;
   title: string;
   children: ReactNode;
+  dismissDisabled: boolean;
 }) {
   const { isComposing } = useDialogComposition();
   return (
@@ -94,7 +117,11 @@ function BetaDialogContent({
         zIndex: 51,
       }}
       onEscapeKeyDown={event => {
-        if (event.isComposing || isComposing()) event.preventDefault();
+        if (dismissDisabled || event.isComposing || isComposing())
+          event.preventDefault();
+      }}
+      onInteractOutside={event => {
+        if (dismissDisabled) event.preventDefault();
       }}
     >
       <DialogClose asChild>
@@ -103,6 +130,7 @@ function BetaDialogContent({
           style={{ float: "right" }}
           type="button"
           aria-label="Close dialog"
+          disabled={dismissDisabled}
         >
           <X size={16} />
         </button>

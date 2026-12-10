@@ -9,6 +9,7 @@ import { conciergeReply, evaluateFocus, reviewFeedback } from "./ai";
 import {
   createBillingPortalSession,
   createCheckoutSession,
+  preflightCheckout,
   PRODUCTS,
 } from "./stripe";
 import { systemRouter } from "./_core/systemRouter";
@@ -18,6 +19,7 @@ import {
   resetPassword,
   resendVerificationEmail,
   signupWithEmail,
+  verifyCurrentEmailPassword,
   verifyEmail,
 } from "./emailAuth";
 import { searchResearch } from "./research";
@@ -40,8 +42,32 @@ import { isTrustedOrigin } from "./trustedOrigins";
 const positiveId = z.number().int().positive();
 const pageInput = z.object({
   limit: z.number().int().min(1).max(100).default(30),
-  offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 100).default(0),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .max(Number.MAX_SAFE_INTEGER - 100)
+    .default(0),
 });
+const cursorInput = z.object({
+  limit: z.number().int().min(1).max(100).default(30),
+  cursor: z
+    .number()
+    .int()
+    .min(0)
+    .max(Number.MAX_SAFE_INTEGER - 101)
+    .nullish(),
+});
+function cursorPage<T>(
+  items: T[],
+  input: { limit: number; cursor?: number | null }
+) {
+  return {
+    items: items.slice(0, input.limit),
+    nextCursor:
+      items.length > input.limit ? (input.cursor ?? 0) + input.limit : null,
+  };
+}
 function page<T>(items: T[], limit: number, offset: number) {
   return {
     items: items.slice(0, limit),
@@ -50,7 +76,10 @@ function page<T>(items: T[], limit: number, offset: number) {
 }
 function paymentOrigin(origin: string) {
   if (!isTrustedOrigin(origin))
-    throw new TRPCError({ code: "BAD_REQUEST", message: "PAYMENT_ORIGIN_INVALID" });
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "PAYMENT_ORIGIN_INVALID",
+    });
   // Never use Host or forwarded-host headers for a payment destination.
   return new URL(origin).origin;
 }
@@ -58,16 +87,32 @@ function billingFailure(error: unknown): TRPCError {
   const denial = authorizationError(error);
   if (denial) return denial;
   const message = error instanceof Error ? error.message : "";
-  if (["SUBSCRIPTION_MANAGEMENT_REQUIRED", "BILLING_ATTEMPT_TERMINAL", "BILLING_RECONCILIATION_REQUIRED", "STRIPE_CUSTOMER_NOT_READY"].includes(message))
+  if (
+    [
+      "SUBSCRIPTION_MANAGEMENT_REQUIRED",
+      "BILLING_ATTEMPT_TERMINAL",
+      "BILLING_RECONCILIATION_REQUIRED",
+      "STRIPE_CUSTOMER_NOT_READY",
+    ].includes(message)
+  )
     return new TRPCError({ code: "PRECONDITION_FAILED", message });
-  if (["BILLING_CHECKOUT_IN_PROGRESS", "BILLING_ATTEMPT_CONFLICT", "BILLING_PURCHASE_CONFLICT"].includes(message))
+  if (
+    [
+      "BILLING_CHECKOUT_IN_PROGRESS",
+      "BILLING_ATTEMPT_CONFLICT",
+      "BILLING_PURCHASE_CONFLICT",
+    ].includes(message)
+  )
     return new TRPCError({ code: "CONFLICT", message });
   if (["BILLING_INPUT_INVALID", "BILLING_ORIGIN_INVALID"].includes(message))
     return new TRPCError({ code: "BAD_REQUEST", message });
   if (["BILLING_CHECKOUT_FAILED", "BILLING_PORTAL_FAILED"].includes(message))
     return new TRPCError({ code: "INTERNAL_SERVER_ERROR", message });
   // Connection/driver failures are operational, never sign-out or raw text.
-  return new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "BILLING_UNAVAILABLE" });
+  return new TRPCError({
+    code: "SERVICE_UNAVAILABLE",
+    message: "BILLING_UNAVAILABLE",
+  });
 }
 const paperUrl = z.string().trim().max(2048).url();
 type InferenceMessage = { role: "user" | "assistant"; content: string };
@@ -82,7 +127,10 @@ function tutorPrompt(
   const labels = "Paper: \nAuthors: \nAbstract: \n";
   let remaining = 16000 - mandatory.length - labels.length;
   if (remaining < 0)
-    throw new TRPCError({ code: "BAD_REQUEST", message: "TUTOR_CONTEXT_TOO_LARGE" });
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "TUTOR_CONTEXT_TOO_LARGE",
+    });
   const take = (text: string, cap: number) => {
     let value = text.slice(0, Math.min(cap, remaining));
     // Do not split a surrogate pair when trimming optional Unicode metadata.
@@ -97,7 +145,10 @@ function tutorPrompt(
   // 16,000 UTF-16 units use at most 48,000 UTF-8 bytes, leaving room for the
   // actual Concierge system instruction within its 64 KiB message budget.
   if (prompt.length > 16000 || Buffer.byteLength(prompt, "utf8") > 48000)
-    throw new TRPCError({ code: "BAD_REQUEST", message: "TUTOR_CONTEXT_TOO_LARGE" });
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "TUTOR_CONTEXT_TOO_LARGE",
+    });
   return prompt;
 }
 const passwordInput = z
@@ -239,9 +290,10 @@ async function refundAiFailure(
   const denial = authorizationError(error);
   let outcome: "returned" | "not_returned" | "unknown" = "unknown";
   try {
-    outcome = (await db.refundAiCredit(userId, context)) === true
-      ? "returned"
-      : "not_returned";
+    outcome =
+      (await db.refundAiCredit(userId, context)) === true
+        ? "returned"
+        : "not_returned";
   } catch {
     // Do not retry a context-free refund or conceal an authorization denial.
     // A failed lookup provides no evidence that the reservation was returned.
@@ -252,11 +304,12 @@ async function refundAiFailure(
 function conciergeFailure(outcome: "returned" | "not_returned" | "unknown") {
   return new TRPCError({
     code: "INTERNAL_SERVER_ERROR",
-    message: outcome === "returned"
-      ? "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURNED"
-      : outcome === "not_returned"
-        ? "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_NOT_RETURNED"
-        : "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURN_UNKNOWN",
+    message:
+      outcome === "returned"
+        ? "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURNED"
+        : outcome === "not_returned"
+          ? "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_NOT_RETURNED"
+          : "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURN_UNKNOWN",
   });
 }
 
@@ -321,31 +374,65 @@ export const appRouter = router({
       db.listPublishedArticles(ctx.user?.id)
     ),
     listPage: publicProcedure
-      .input(pageInput.extend({
-        search: z.string().trim().max(240).optional(),
-        focus: z.string().max(SKY_LIMITS.articleFocus).nullable().optional(),
-        sort: z.enum(["newest", "discussed"]).default("newest"),
-      }))
-      .query(async ({ ctx, input }) => page(
-        await db.listPublishedArticles(ctx.user?.id, { ...input, limit: input.limit + 1 }),
-        input.limit,
-        input.offset
-      )),
+      .input(
+        pageInput.extend({
+          search: z.string().trim().max(240).optional(),
+          focus: z.string().max(SKY_LIMITS.articleFocus).nullable().optional(),
+          sort: z.enum(["newest", "discussed"]).default("newest"),
+        })
+      )
+      .query(async ({ ctx, input }) =>
+        page(
+          await db.listPublishedArticles(ctx.user?.id, {
+            ...input,
+            limit: input.limit + 1,
+          }),
+          input.limit,
+          input.offset
+        )
+      ),
     publishedPage: protectedProcedure
       .input(pageInput)
-      .query(async ({ ctx, input }) => page(
-        await db.listUserPublishedArticles(ctx.user.id, { ...input, limit: input.limit + 1 }),
-        input.limit,
-        input.offset
-      )),
+      .query(async ({ ctx, input }) =>
+        page(
+          await db.listUserPublishedArticles(ctx.user.id, {
+            ...input,
+            limit: input.limit + 1,
+          }),
+          input.limit,
+          input.offset
+        )
+      ),
     feedbackPage: publicProcedure
       .input(pageInput.extend({ articleId: positiveId }))
-      .query(({ ctx, input }) => db.listArticleFeedbackPage(
-        ctx.user?.id, input.articleId, { limit: input.limit, offset: input.offset }
-      )),
+      .query(async ({ ctx, input }) => {
+        const result = await db.listArticleFeedbackPage(
+          ctx.user?.id,
+          input.articleId,
+          { limit: input.limit, offset: input.offset }
+        );
+        return {
+          ...result,
+          items: result.items.map(item => ({
+            ...item,
+            aiReason: "Approved for publication.",
+          })),
+        };
+      }),
     byId: publicProcedure
       .input(z.object({ id: positiveId }))
-      .query(({ ctx, input }) => db.getArticleById(input.id, ctx.user?.id)),
+      .query(async ({ ctx, input }) => {
+        const article = await db.getArticleById(input.id, ctx.user?.id);
+        return article
+          ? {
+              ...article,
+              feedback: article.feedback.map(item => ({
+                ...item,
+                aiReason: "Approved for publication.",
+              })),
+            }
+          : undefined;
+      }),
     exportMarkdown: protectedProcedure
       .input(z.object({ id: positiveId }))
       .query(({ ctx, input }) =>
@@ -359,6 +446,17 @@ export const appRouter = router({
     drafts: protectedProcedure.query(({ ctx }) =>
       db.listUserDrafts(ctx.user.id)
     ),
+    draftsPage: protectedProcedure
+      .input(cursorInput)
+      .query(async ({ ctx, input }) =>
+        cursorPage(
+          await db.listUserDrafts(ctx.user.id, {
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        )
+      ),
     mine: protectedProcedure.query(({ ctx }) =>
       db.listUserArticles(ctx.user.id)
     ),
@@ -370,7 +468,10 @@ export const appRouter = router({
           id = await db.saveDraft(ctx.user.id, input);
         } catch (error) {
           if (error instanceof Error && error.message === "DRAFT_CONFLICT")
-            throw new TRPCError({ code: "CONFLICT", message: "DRAFT_CONFLICT" });
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "DRAFT_CONFLICT",
+            });
           throw error;
         }
         await event(ctx.user.id, "draft_saved");
@@ -387,18 +488,34 @@ export const appRouter = router({
         const published = input.id
           ? await db.getArticleById(input.id, ctx.user.id)
           : undefined;
-        if (input.id && !(published?.authorId === ctx.user.id && published.status === "published")) {
+        if (
+          input.id &&
+          !(
+            published?.authorId === ctx.user.id &&
+            published.status === "published"
+          )
+        ) {
           const user = await db.getUserById(ctx.user.id);
           const focus = user?.focus?.trim();
-          if (!focus || focus.length < 2 || focus.toLowerCase() === "unassigned")
-            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "FOCUS_REQUIRED" });
+          if (
+            !focus ||
+            focus.length < 2 ||
+            focus.toLowerCase() === "unassigned"
+          )
+            throw new TRPCError({
+              code: "PRECONDITION_FAILED",
+              message: "FOCUS_REQUIRED",
+            });
         }
         let result;
         try {
           result = await db.publishArticle(ctx.user.id, input);
         } catch (error) {
           if (error instanceof Error && error.message === "DRAFT_CONFLICT")
-            throw new TRPCError({ code: "CONFLICT", message: "DRAFT_CONFLICT" });
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "DRAFT_CONFLICT",
+            });
           throw error;
         }
         await event(ctx.user.id, "article_published");
@@ -409,6 +526,17 @@ export const appRouter = router({
     mine: protectedProcedure.query(({ ctx }) =>
       db.listOwnFeedback(ctx.user.id)
     ),
+    minePage: protectedProcedure
+      .input(cursorInput)
+      .query(async ({ ctx, input }) =>
+        cursorPage(
+          await db.listOwnFeedback(ctx.user.id, {
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        )
+      ),
     appeal: protectedProcedure
       .input(
         z.object({
@@ -443,6 +571,15 @@ export const appRouter = router({
             article.authorId,
             requireConsent
           );
+        await access(false);
+        // Capacity denial is not provider downtime. Replays return before
+        // inference; new writes are checked before sending student content.
+        const replay = await db.preflightFeedbackStorage(
+          ctx.user.id,
+          input.articleId,
+          input.body
+        );
+        if (replay) return replay;
         const pending = async (reason: string) => {
           await access(false);
           return db.addPendingFeedback(
@@ -549,9 +686,40 @@ export const appRouter = router({
       db.exportProfile(ctx.user.id)
     ),
     delete: protectedProcedure
-      .input(z.object({ confirmation: z.literal("DELETE MY ACCOUNT") }))
-      .mutation(async ({ ctx }) => {
-        await db.deleteAccount(ctx.user.id);
+      .input(
+        z.object({
+          confirmation: z.literal("DELETE MY ACCOUNT"),
+          currentPassword: z.string().min(1).max(SKY_LIMITS.password),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        try {
+          await verifyCurrentEmailPassword(
+            ctx.req,
+            ctx.user,
+            input.currentPassword
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (message === "AUTH_RATE_LIMITED")
+            throw new TRPCError({ code: "TOO_MANY_REQUESTS", message });
+          if (["INVALID_CREDENTIALS", "SESSION_REVOKED"].includes(message))
+            throw new TRPCError({ code: "UNAUTHORIZED", message });
+          throw new TRPCError({
+            code: "SERVICE_UNAVAILABLE",
+            message: "AUTH_SERVICE_UNAVAILABLE",
+          });
+        }
+        try {
+          await db.deleteAccount(ctx.user.id, ctx.user.sessionVersion);
+        } catch (error) {
+          if (error instanceof Error && error.message === "SESSION_REVOKED")
+            throw new TRPCError({
+              code: "UNAUTHORIZED",
+              message: "SESSION_REVOKED",
+            });
+          throw error;
+        }
         ctx.res.clearCookie(COOKIE_NAME, {
           ...getSessionCookieOptions(ctx.req),
           maxAge: -1,
@@ -585,6 +753,29 @@ export const appRouter = router({
     transactions: protectedProcedure.query(({ ctx }) =>
       db.listTransactions(ctx.user.id)
     ),
+    purchasesPage: protectedProcedure
+      .input(cursorInput)
+      .query(async ({ ctx, input }) =>
+        cursorPage(
+          (
+            await db.listPurchases(ctx.user.id, {
+              limit: input.limit + 1,
+              offset: input.cursor ?? 0,
+            })
+          ).map(item => ({
+            id: item.id,
+            kind: item.kind,
+            planTier: item.planTier,
+            amountCents: item.amountCents,
+            coinAmount: item.coinAmount,
+            status: item.status,
+            refundAmountCents: item.refundAmountCents,
+            refundState: item.refundState,
+            createdAt: item.createdAt,
+          })),
+          input
+        )
+      ),
     purchases: protectedProcedure.query(async ({ ctx }) =>
       (await db.listPurchases(ctx.user.id)).map(item => ({
         id: item.id,
@@ -610,12 +801,26 @@ export const appRouter = router({
     history: protectedProcedure.query(({ ctx }) =>
       db.listConciergeMessages(ctx.user.id)
     ),
+    historyPage: protectedProcedure
+      .input(cursorInput)
+      .query(async ({ ctx, input }) =>
+        cursorPage(
+          await db.listConciergeMessages(ctx.user.id, {
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        )
+      ),
     send: protectedProcedure
       .input(z.object({ prompt: z.string().trim().min(1).max(4000) }))
       .mutation(async ({ ctx, input }) => {
         await freshSender(ctx.user);
-        const previous: InferenceMessage[] = await db.listConciergeInferenceHistory(ctx.user.id, 8);
-        const credit = await db.consumeAiCredit(ctx.user.id);
+        const previous: InferenceMessage[] =
+          await db.listConciergeInferenceHistory(ctx.user.id, 8);
+        const credit = await db.consumeAiCredit(ctx.user.id, {
+          storage: "personal",
+        });
         try {
           const reply = await conciergeReply(
             previous.map(item => ({ role: item.role, content: item.content })),
@@ -630,7 +835,9 @@ export const appRouter = router({
             resetAt: credit.resetAt,
           };
         } catch (error) {
-          throw conciergeFailure(await refundAiFailure(ctx.user.id, credit.refundContext, error));
+          throw conciergeFailure(
+            await refundAiFailure(ctx.user.id, credit.refundContext, error)
+          );
         }
       }),
   }),
@@ -646,6 +853,17 @@ export const appRouter = router({
     library: protectedProcedure.query(({ ctx }) =>
       db.listSavedPapers(ctx.user.id)
     ),
+    libraryPage: protectedProcedure
+      .input(cursorInput)
+      .query(async ({ ctx, input }) =>
+        cursorPage(
+          await db.listSavedPapers(ctx.user.id, {
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        )
+      ),
     save: protectedProcedure
       .input(
         z.object({
@@ -669,6 +887,17 @@ export const appRouter = router({
       .query(({ ctx, input }) =>
         db.listPaperAnnotations(ctx.user.id, input.paperId)
       ),
+    annotationsPage: protectedProcedure
+      .input(cursorInput.extend({ paperId: positiveId }))
+      .query(async ({ ctx, input }) =>
+        cursorPage(
+          await db.listPaperAnnotations(ctx.user.id, input.paperId, {
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        )
+      ),
     annotate: protectedProcedure
       .input(
         z.object({
@@ -691,7 +920,10 @@ export const appRouter = router({
     annotateOnce: protectedProcedure
       .input(
         z.object({
-          operationId: z.string().uuid().regex(/^[0-9a-f-]+$/),
+          operationId: z
+            .string()
+            .uuid()
+            .regex(/^[0-9a-f-]+$/),
           paperId: positiveId,
           quote: z.string().trim().min(1).max(5000),
           color: z.enum(["yellow", "green"]),
@@ -812,7 +1044,9 @@ export const appRouter = router({
             resetAt: credit.resetAt,
           };
         } catch (error) {
-          throw conciergeFailure(await refundAiFailure(ctx.user.id, credit.refundContext, error));
+          throw conciergeFailure(
+            await refundAiFailure(ctx.user.id, credit.refundContext, error)
+          );
         }
       }),
   }),
@@ -872,6 +1106,18 @@ export const appRouter = router({
         await db.assertTeamAccess(ctx.user.id, input.teamId);
         return db.listTeamMessages(input.teamId, ctx.user.id);
       }),
+    messagesPage: protectedProcedure
+      .input(cursorInput.extend({ teamId: positiveId }))
+      .query(async ({ ctx, input }) => {
+        await db.assertTeamAccess(ctx.user.id, input.teamId);
+        return cursorPage(
+          await db.listTeamMessages(input.teamId, ctx.user.id, {
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        );
+      }),
     send: protectedProcedure
       .input(
         z.object({
@@ -880,7 +1126,13 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        let reservedBeta: { inviteId: number; premium: boolean; planTier: string; resetAt: number | null; accessUntil: number | null } | null = null;
+        let reservedBeta: {
+          inviteId: number;
+          premium: boolean;
+          planTier: string;
+          resetAt: number | null;
+          accessUntil: number | null;
+        } | null = null;
         const dateKey = (value: Date | string | null | undefined) =>
           value == null ? null : new Date(value).getTime();
         const access = async () => {
@@ -888,21 +1140,25 @@ export const appRouter = router({
           await db.assertTeamAccess(ctx.user.id, input.teamId, {
             requireConsent: true,
           });
-          const status = await db.getTeamConsentStatus(ctx.user.id, input.teamId);
+          const status = await db.getTeamConsentStatus(
+            ctx.user.id,
+            input.teamId
+          );
           if (status.memberCount !== 2 || !status.allConsented)
             deny("TEAM_AI_CONSENT_REQUIRED");
-          const paid = user.premium && ["nebula", "supernova"].includes(user.planTier);
-          const sameReservedBeta = reservedBeta &&
+          const paid =
+            user.premium && ["nebula", "supernova"].includes(user.planTier);
+          const sameReservedBeta =
+            reservedBeta &&
             user.betaInviteId === reservedBeta.inviteId &&
             user.premium === reservedBeta.premium &&
             user.planTier === reservedBeta.planTier &&
             dateKey(user.aiCreditsResetAt) === reservedBeta.resetAt &&
             dateKey(user.betaAccessUntil) === reservedBeta.accessUntil;
-          const beta = user.betaInviteId != null && (
-            user.aiCredits > 0 || sameReservedBeta
-          );
-          if (!paid && !beta)
-            deny("TEAM_CONCIERGE_CREDITS_REQUIRED");
+          const beta =
+            user.betaInviteId != null &&
+            (user.aiCredits > 0 || sameReservedBeta);
+          if (!paid && !beta) deny("TEAM_CONCIERGE_CREDITS_REQUIRED");
           return user;
         };
         const sender = await access();
@@ -921,17 +1177,20 @@ export const appRouter = router({
             await db.assertNotBlocked(ctx.user.id, id);
           }
         };
-        const credit = await db.consumeAiCredit(ctx.user.id);
+        const credit = await db.consumeAiCredit(ctx.user.id, {
+          storage: "team",
+        });
         // Spending a beta user's LAST credit must not revoke this funded turn.
         // Still require the same entitlement snapshot and all fresh consent
         // checks; a queued phase/period/plan change must not authorize disclosure.
-        if (sender.betaInviteId != null) reservedBeta = {
-          inviteId: sender.betaInviteId,
-          premium: sender.premium,
-          planTier: sender.planTier,
-          resetAt: dateKey(sender.aiCreditsResetAt),
-          accessUntil: dateKey(sender.betaAccessUntil),
-        };
+        if (sender.betaInviteId != null)
+          reservedBeta = {
+            inviteId: sender.betaInviteId,
+            premium: sender.premium,
+            planTier: sender.planTier,
+            resetAt: dateKey(sender.aiCreditsResetAt),
+            accessUntil: dateKey(sender.betaAccessUntil),
+          };
         try {
           const reply = await conciergeReply(
             messages.map(item => ({ role: item.role, content: item.content })),
@@ -951,7 +1210,9 @@ export const appRouter = router({
             resetAt: credit.resetAt,
           };
         } catch (error) {
-          throw conciergeFailure(await refundAiFailure(ctx.user.id, credit.refundContext, error));
+          throw conciergeFailure(
+            await refundAiFailure(ctx.user.id, credit.refundContext, error)
+          );
         }
       }),
   }),
@@ -1062,7 +1323,9 @@ export const appRouter = router({
     })),
     // Code-only owners must be able to end their cookie session without an app
     // account. This idempotent mutation grants no privilege and clears no data.
-    lock: publicProcedure.mutation(({ ctx }) => clearOwnerSession(ctx.res, ctx.req)),
+    lock: publicProcedure.mutation(({ ctx }) =>
+      clearOwnerSession(ctx.res, ctx.req)
+    ),
     unlock: publicProcedure
       .input(z.object({ code: z.string().min(8).max(128) }))
       .mutation(async ({ ctx, input }) => {
@@ -1083,11 +1346,18 @@ export const appRouter = router({
         return db.getActivationMetrics(input.days);
       }),
     reportsPage: publicProcedure
-      .input(pageInput.extend({ status: z.enum(["open", "closed", "all"]).default("open") }))
+      .input(
+        pageInput.extend({
+          status: z.enum(["open", "closed", "all"]).default("open"),
+        })
+      )
       .query(async ({ ctx, input }) => {
         await requireOwner(ctx.req);
         return page(
-          await db.listReports(input.limit + 1, { status: input.status, offset: input.offset }),
+          await db.listReports(input.limit + 1, {
+            status: input.status,
+            offset: input.offset,
+          }),
           input.limit,
           input.offset
         );
@@ -1102,6 +1372,42 @@ export const appRouter = router({
       ]);
       return { feedback, focuses, reports, blockers };
     }),
+    pendingFeedbackPage: publicProcedure
+      .input(cursorInput)
+      .query(async ({ ctx, input }) => {
+        await requireOwner(ctx.req);
+        return cursorPage(
+          await db.listPendingFeedback({
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        );
+      }),
+    pendingFocusPage: publicProcedure
+      .input(cursorInput)
+      .query(async ({ ctx, input }) => {
+        await requireOwner(ctx.req);
+        return cursorPage(
+          await db.listPendingFocus({
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        );
+      }),
+    blockersPage: publicProcedure
+      .input(cursorInput)
+      .query(async ({ ctx, input }) => {
+        await requireOwner(ctx.req);
+        return cursorPage(
+          await db.listBetaBlockers({
+            limit: input.limit + 1,
+            offset: input.cursor ?? 0,
+          }),
+          input
+        );
+      }),
     reviewFeedback: publicProcedure
       .input(
         z.object({
@@ -1127,13 +1433,24 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
         await requireOwner(ctx.req);
         try {
-          return await db.reviewFocus(input.userId, input.approved, input.reason, {
-            expectedFocus: input.expectedFocus,
-            expectedStatus: input.expectedStatus,
-          });
+          return await db.reviewFocus(
+            input.userId,
+            input.approved,
+            input.reason,
+            {
+              expectedFocus: input.expectedFocus,
+              expectedStatus: input.expectedStatus,
+            }
+          );
         } catch (error) {
-          if (error instanceof Error && error.message === "FOCUS_REVIEW_CONFLICT")
-            throw new TRPCError({ code: "CONFLICT", message: "FOCUS_REVIEW_CONFLICT" });
+          if (
+            error instanceof Error &&
+            error.message === "FOCUS_REVIEW_CONFLICT"
+          )
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "FOCUS_REVIEW_CONFLICT",
+            });
           throw error;
         }
       }),
@@ -1206,26 +1523,49 @@ export const appRouter = router({
           await freshSender(ctx.user, false);
           const user = await db.getUserBillingState(ctx.user.id);
           if (product.kind === "premium" && user.stripeSubscriptionId)
-            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "SUBSCRIPTION_MANAGEMENT_REQUIRED" });
-          const reserved = await db.reserveCheckoutAttempt(ctx.user.id, product.kind, product.amountCents, product.coins, input.attemptId, product.planTier);
+            throw new TRPCError({
+              code: "PRECONDITION_FAILED",
+              message: "SUBSCRIPTION_MANAGEMENT_REQUIRED",
+            });
+          preflightCheckout(origin);
+          const reserved = await db.reserveCheckoutAttempt(
+            ctx.user.id,
+            product.kind,
+            product.amountCents,
+            product.coins,
+            input.attemptId,
+            product.planTier
+          );
           if (reserved.sessionId && reserved.url)
-            return { ...product, sessionId: reserved.sessionId, url: reserved.url };
+            return {
+              ...product,
+              sessionId: reserved.sessionId,
+              url: reserved.url,
+            };
           // Never release/rotate a reservation after provider or persistence
           // ambiguity. The helper bounds unknown-session replay by original age.
           const checkout = await createCheckoutSession({
             productId: input.productId,
             userId: ctx.user.id,
-            email: user.email,
-            customerId: user.stripeCustomerId || undefined,
+            email: reserved.email,
+            customerId: reserved.customerId || undefined,
             origin,
             idempotencyKey: reserved.idempotencyKey,
           });
           await db.createPendingPurchase(
-            ctx.user.id, product.kind, product.amountCents, product.coins,
-            checkout.sessionId, reserved.idempotencyKey, checkout.url, product.planTier
+            ctx.user.id,
+            product.kind,
+            product.amountCents,
+            product.coins,
+            checkout.sessionId,
+            reserved.idempotencyKey,
+            checkout.url,
+            product.planTier
           );
           return checkout;
-        } catch (error) { throw billingFailure(error); }
+        } catch (error) {
+          throw billingFailure(error);
+        }
       }),
     donation: protectedProcedure
       .input(
@@ -1240,24 +1580,47 @@ export const appRouter = router({
         try {
           await freshSender(ctx.user, false);
           const user = await db.getUserBillingState(ctx.user.id);
-          const reserved = await db.reserveCheckoutAttempt(ctx.user.id, "donation", input.amountCents, 0, input.attemptId);
+          preflightCheckout(origin);
+          const reserved = await db.reserveCheckoutAttempt(
+            ctx.user.id,
+            "donation",
+            input.amountCents,
+            0,
+            input.attemptId
+          );
           if (reserved.sessionId && reserved.url)
-            return { kind: "donation" as const, coins: 0, aiCredits: 0, planTier: undefined, amountCents: input.amountCents, name: "SKY Studio donation", sessionId: reserved.sessionId, url: reserved.url };
+            return {
+              kind: "donation" as const,
+              coins: 0,
+              aiCredits: 0,
+              planTier: undefined,
+              amountCents: input.amountCents,
+              name: "SKY Studio donation",
+              sessionId: reserved.sessionId,
+              url: reserved.url,
+            };
           const checkout = await createCheckoutSession({
             productId: "donation",
             donationAmountCents: input.amountCents,
             userId: ctx.user.id,
-            email: user.email,
-            customerId: user.stripeCustomerId || undefined,
+            email: reserved.email,
+            customerId: reserved.customerId || undefined,
             origin,
             idempotencyKey: reserved.idempotencyKey,
           });
           await db.createPendingPurchase(
-            ctx.user.id, "donation", input.amountCents, 0,
-            checkout.sessionId, reserved.idempotencyKey, checkout.url
+            ctx.user.id,
+            "donation",
+            input.amountCents,
+            0,
+            checkout.sessionId,
+            reserved.idempotencyKey,
+            checkout.url
           );
           return checkout;
-        } catch (error) { throw billingFailure(error); }
+        } catch (error) {
+          throw billingFailure(error);
+        }
       }),
     portal: protectedProcedure
       .input(z.object({ origin: z.string().url() }))
@@ -1266,9 +1629,15 @@ export const appRouter = router({
         try {
           await freshSender(ctx.user, false);
           const user = await db.getUserBillingState(ctx.user.id);
-          if (!user.stripeCustomerId) throw new Error("STRIPE_CUSTOMER_NOT_READY");
-          return await createBillingPortalSession({ customerId: user.stripeCustomerId, origin });
-        } catch (error) { throw billingFailure(error); }
+          if (!user.stripeCustomerId)
+            throw new Error("STRIPE_CUSTOMER_NOT_READY");
+          return await createBillingPortalSession({
+            customerId: user.stripeCustomerId,
+            origin,
+          });
+        } catch (error) {
+          throw billingFailure(error);
+        }
       }),
     adminEvents: protectedProcedure.query(({ ctx }) => {
       if (ctx.user.role !== "admin")

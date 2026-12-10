@@ -34,7 +34,7 @@ const h = vi.hoisted(() => ({
   calls: [] as any[],
   pending: false,
 }));
-vi.mock("react", async (importOriginal) => {
+vi.mock("react", async importOriginal => {
   const real = await importOriginal<any>();
   return {
     ...real,
@@ -109,9 +109,20 @@ vi.mock("@/lib/trpc", () => {
           useQuery: (_i: any, o: any) =>
             query(h.consent, h.consentError, "consent", o),
         },
-        messages: {
-          useQuery: (_i: any, o: any) =>
-            query(h.messages, h.messagesError, "messages", o),
+        messagesPage: {
+          useInfiniteQuery: (_i: any, o: any) => ({
+            ...query(
+              {
+                pages: [{ items: h.messages, nextCursor: null }],
+                pageParams: [0],
+              },
+              h.messagesError,
+              "messages",
+              o
+            ),
+            hasNextPage: false,
+            fetchNextPage: vi.fn(),
+          }),
         },
         send: { useMutation: (o: any) => mutation("send", o) },
       },
@@ -149,7 +160,7 @@ function render(fn: any, props: any, key: string) {
   h.effects = [];
   const node = fn(props);
   const effects = h.effects.slice();
-  effects.forEach((fn) => fn());
+  effects.forEach(fn => fn());
   return node;
 }
 function nodes(node: any): any[] {
@@ -163,7 +174,7 @@ function view() {
 }
 function room(v = view(), u: any = user) {
   const element = nodes(v).find(
-    (x) => typeof x.type === "function" && x.type.name === "TeamRoom",
+    x => typeof x.type === "function" && x.type.name === "TeamRoom"
   );
   if (!element) throw new Error("NO_ROOM");
   const key = `room:${element.key}`;
@@ -172,11 +183,11 @@ function room(v = view(), u: any = user) {
   return render(element.type, { ...element.props, user: u }, key);
 }
 function textarea(r: any) {
-  return nodes(r).find((x) => x.type === "textarea");
+  return nodes(r).find(x => x.type === "textarea");
 }
 function text(r: any) {
   return nodes(r)
-    .filter((x) => typeof x === "string" || typeof x === "number")
+    .filter(x => typeof x === "string" || typeof x === "number")
     .join(" ");
 }
 let accountId = 100;
@@ -188,7 +199,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(() => {
       throw new Error("AUDIT_FORBIDS_FETCH");
-    }),
+    })
   );
   h.stores.clear();
   activeRoom = undefined;
@@ -213,6 +224,7 @@ beforeEach(() => {
     teams: {
       list: { invalidate: vi.fn() },
       messages: { reset: vi.fn() },
+      messagesPage: { reset: vi.fn() },
       consent: { reset: vi.fn() },
     },
     partnerships: {
@@ -244,15 +256,15 @@ describe("teams-ui-fix original safe real-component controls", () => {
   it("pending send disables composer and submit, blank prompt cannot send", () => {
     let r = room();
     nodes(r)
-      .find((x) => x.type === "form")
+      .find(x => x.type === "form")
       .props.onSubmit({ preventDefault: vi.fn() });
     expect(h.calls).toHaveLength(0);
     h.pending = true;
     r = room();
     expect(textarea(r).props.disabled).toBe(true);
     expect(
-      nodes(r).find((x) => x.type === "button" && x.props.type === "submit")
-        .props.disabled,
+      nodes(r).find(x => x.type === "button" && x.props.type === "submit").props
+        .disabled
     ).toBe(true);
   });
   it("successful send clears original room prompt and refreshes sender balances/history", () => {
@@ -260,7 +272,7 @@ describe("teams-ui-fix original safe real-component controls", () => {
     textarea(r).props.onChange({ target: { value: "  joint question  " } });
     r = room();
     nodes(r)
-      .find((x) => x.type === "form")
+      .find(x => x.type === "form")
       .props.onSubmit({ preventDefault: vi.fn() });
     expect(h.calls[0]).toEqual({
       name: "send",
@@ -280,10 +292,10 @@ describe("teams-ui-fix original red-capable team UI gaps", () => {
     textarea(r).props.onChange({ target: { value: "unsent room A question" } });
     nodes(v)
       .find(
-        (x) =>
+        x =>
           x.type === "button" &&
           x.props.className?.includes("sky-team-item") &&
-          x.props["aria-pressed"] === false,
+          x.props["aria-pressed"] === false
       )
       .props.onClick();
     v = view();
@@ -291,10 +303,10 @@ describe("teams-ui-fix original red-capable team UI gaps", () => {
     expect(textarea(r).props.value).toBe("");
     nodes(v)
       .find(
-        (x) =>
+        x =>
           x.type === "button" &&
           x.props.className?.includes("sky-team-item") &&
-          x.props["aria-pressed"] === false,
+          x.props["aria-pressed"] === false
       )
       .props.onClick();
     r = room(view());
@@ -314,9 +326,9 @@ describe("teams-ui-fix original red-capable team UI gaps", () => {
     const v = view();
     expect(
       nodes(v).some(
-        (x) =>
-          x.type === "button" && /cancel.*(request|invitation)/i.test(text(x)),
-      ),
+        x =>
+          x.type === "button" && /cancel.*(request|invitation)/i.test(text(x))
+      )
     ).toBe(true);
   });
   it("CAPACITY: usage shows reserved pending slots instead of misleading 0/3", () => {
@@ -343,10 +355,10 @@ describe("teams-ui-fix original red-capable team UI gaps", () => {
     expect(
       Boolean(opts.refetchInterval) ||
         nodes(r).some(
-          (x) =>
+          x =>
             x.type === "button" &&
-            /refresh|retry history|load new/i.test(text(x)),
-        ),
+            /refresh|retry history|load new/i.test(text(x))
+        )
     ).toBe(true);
   });
   it("SESSION-REVOKED: stale session auth hides cached shared history", () => {
@@ -357,17 +369,17 @@ describe("teams-ui-fix original red-capable team UI gaps", () => {
   });
   it("ERROR-MAPPING: recipient-at-limit is not reported as the sender at limit", () => {
     expect(formatTeamError("PARTNERSHIP_LIMIT_REACHED")).toMatch(
-      /limit|capacity/,
+      /limit|capacity/
     );
   });
 });
 
 function button(r: any, label: RegExp) {
-  return nodes(r).find((x) => x.type === "button" && label.test(text(x)));
+  return nodes(r).find(x => x.type === "button" && label.test(text(x)));
 }
 function submit(r: any) {
   nodes(r)
-    .find((x) => x.type === "form")
+    .find(x => x.type === "form")
     .props.onSubmit({ preventDefault: vi.fn() });
 }
 function viewAs(u: any) {
@@ -425,12 +437,15 @@ describe("teams-ui-fix lifecycle and privacy regressions", () => {
     const v = view();
     expect(
       nodes(v).some(
-        (x) => typeof x.type === "function" && x.type.name === "TeamRoom",
-      ),
+        x => typeof x.type === "function" && x.type.name === "TeamRoom"
+      )
     ).toBe(false);
     expect(text(v)).toMatch(/no longer available|unavailable|choose another/i);
     expect(h.messages[0].message.content).toBe("saved question");
     expect(h.utils.teams.messages.reset).toHaveBeenCalledWith({ teamId: 1 });
+    expect(h.utils.teams.messagesPage.reset).toHaveBeenCalledWith({
+      teamId: 1,
+    });
     expect(h.utils.teams.consent.reset).toHaveBeenCalledWith({ teamId: 1 });
     expectUsageInvalidated();
   });
@@ -444,6 +459,7 @@ describe("teams-ui-fix lifecycle and privacy regressions", () => {
     expect(textarea(r).props.value).toBe("leave failure draft");
     expect(text(r)).toContain("saved question");
     expect(h.utils.teams.messages.reset).not.toHaveBeenCalled();
+    expect(h.utils.teams.messagesPage.reset).not.toHaveBeenCalled();
   });
   it("TEAMS-UI-FIX-MISSING-SELECTION never substitutes a different room silently", () => {
     let r = room();
@@ -452,14 +468,13 @@ describe("teams-ui-fix lifecycle and privacy regressions", () => {
     const v = view();
     expect(
       nodes(v).some(
-        (x) => typeof x.type === "function" && x.type.name === "TeamRoom",
-      ),
+        x => typeof x.type === "function" && x.type.name === "TeamRoom"
+      )
     ).toBe(false);
     expect(text(v)).toMatch(/unavailable|no longer available/i);
     nodes(v)
       .find(
-        (x) =>
-          x.type === "button" && x.props.className?.includes("sky-team-item"),
+        x => x.type === "button" && x.props.className?.includes("sky-team-item")
       )
       .props.onClick();
     r = room(view());
@@ -521,7 +536,7 @@ describe("teams-ui-fix lifecycle and privacy regressions", () => {
     textarea(r).props.onChange({ target: { value: "new unsent input" } });
     h.mutations.send.onSuccess(
       { creditsRemaining: 4 },
-      { teamId: 1, prompt: "first submission" },
+      { teamId: 1, prompt: "first submission" }
     );
     r = room();
     expect(textarea(r).props.value).toBe("new unsent input");
@@ -556,7 +571,7 @@ describe("teams-ui-fix lifecycle and privacy regressions", () => {
     "EMAIL_NOT_VERIFIED",
     "UNAUTHORIZED",
     "SESSION_EXPIRED",
-  ])("TEAMS-UI-FIX-AUTH %s hides cached history and disables sends", (code) => {
+  ])("TEAMS-UI-FIX-AUTH %s hides cached history and disables sends", code => {
     h.sendError = code;
     const r = room();
     expect(text(r)).not.toContain("saved question");
@@ -584,7 +599,7 @@ describe("teams-ui-fix allowance and safe error contracts", () => {
   const consent = { allConsented: true, memberCount: 2, consentingCount: 2 };
   it.each(["free", "wisp"])(
     "TEAMS-UI-FIX-NO-NEW-CREDITS %s stays denied with expired zero credits",
-    (tier) => {
+    tier => {
       expect(
         getTeamSendGate({
           user: {
@@ -595,9 +610,9 @@ describe("teams-ui-fix allowance and safe error contracts", () => {
           },
           credits: 0,
           consent,
-        }).canSend,
+        }).canSend
       ).toBe(false);
-    },
+    }
   );
   it("TEAMS-UI-FIX-BALANCE unknown, future and malformed allowance dates stay denied; beta positive stays allowed", () => {
     for (const reset of [null, "bad-date", new Date("2100-01-01")])
@@ -606,21 +621,21 @@ describe("teams-ui-fix allowance and safe error contracts", () => {
           user: { ...user, aiCreditsResetAt: reset },
           credits: 0,
           consent,
-        }).canSend,
+        }).canSend
       ).toBe(false);
     expect(
       getTeamSendGate({
         user: { ...user, aiCreditsResetAt: new Date(0) },
         credits: null,
         consent,
-      }).canSend,
+      }).canSend
     ).toBe(false);
     expect(
       getTeamSendGate({
         user: { ...user, premium: false, planTier: "free", betaInviteId: 9 },
         credits: 2,
         consent,
-      }).canSend,
+      }).canSend
     ).toBe(true);
   });
   it("TEAMS-UI-FIX-RESET-COPY allows only server-authoritative attempt and invents no balance", () => {
@@ -639,33 +654,33 @@ describe("teams-ui-fix allowance and safe error contracts", () => {
     ]) {
       const m = formatTeamError(code);
       expect(m).not.toMatch(
-        /does not use|not used|was returned|has been returned/i,
+        /does not use|not used|was returned|has been returned/i
       );
       expect(m).toMatch(/balance|confirm/i);
     }
   });
   it("TEAMS-UI-FIX-REFUND-OUTCOMES distinguishes explicit returned, not-returned and unknown safely", () => {
     expect(
-      formatTeamError("CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURNED"),
+      formatTeamError("CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURNED")
     ).toMatch(/returned/i);
     const m = formatTeamError(
-      "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_NOT_RETURNED",
+      "CONCIERGE_PROVIDER_ERROR:AI_CREDIT_NOT_RETURNED"
     );
     expect(m).toMatch(/could not be returned/i);
     expect(m).not.toMatch(/does not use|not used/i);
     expect(
-      formatTeamError("CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURN_UNKNOWN"),
+      formatTeamError("CONCIERGE_PROVIDER_ERROR:AI_CREDIT_RETURN_UNKNOWN")
     ).toMatch(/could not confirm|could not be confirmed|unconfirmed|unknown/i);
   });
   it("TEAMS-UI-FIX-CAPACITY uses participant-neutral actionable messages and never leaks unknown internals", () => {
     expect(formatTeamError("PARTNERSHIP_LIMIT_REACHED")).toMatch(
-      /one of you|either participant/i,
+      /one of you|either participant/i
     );
     expect(formatTeamError("PARTNERSHIP_REQUEST_NOT_FOUND")).toMatch(
-      /no longer pending|processed|refresh/i,
+      /no longer pending|processed|refresh/i
     );
     expect(
-      formatTeamError("PRIVATE_DRIVER_ERROR:password sql stack"),
+      formatTeamError("PRIVATE_DRIVER_ERROR:password sql stack")
     ).not.toMatch(/password|sql|stack/);
   });
 });
@@ -746,7 +761,7 @@ describe("teams-ui-fix fresh access regressions", () => {
   it("TEAMS-UI-FIX-INVALID-BALANCE denies NaN, infinity and negative balances without inventing a credit policy", () => {
     for (const credits of [NaN, Infinity, -1])
       expect(
-        getTeamSendGate({ user, credits, consent: h.consent }).canSend,
+        getTeamSendGate({ user, credits, consent: h.consent }).canSend
       ).toBe(false);
   });
 });

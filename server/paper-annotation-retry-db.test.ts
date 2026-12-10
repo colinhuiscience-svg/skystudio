@@ -1,3 +1,8 @@
+import {
+  storageBudgetGlobals,
+  withStorageBudgetQueries,
+  clearStorageTestEnvironment,
+} from "./storage-budget-compat";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -42,15 +47,33 @@ import { drizzle as mockedDrizzle } from "drizzle-orm/mysql2";
 import * as mockedSchema from "../drizzle/schema";
 // Only the VM process has a synthetic DSN; real getDb and transaction bodies
 // run unchanged against the mocked driver. The host environment stays empty.
-const db: typeof import("./db") = loadIntegratedSource("./db.ts", {
+const storageGlobals = {
   ...mockedSchema,
-  ...Object.fromEntries(["eq", "and", "or", "gte", "gt", "isNull"].map(op => [op, (...args: unknown[]) => expression(op, ...args)])),
-  inArray: (column: unknown, values: unknown[]) => expression("or", ...values.map(value => expression("eq", column, value))),
-  notInArray: () => { throw new Error("UNEXPECTED_NOT_IN_ARRAY_PREDICATE"); },
-  like: () => { throw new Error("UNEXPECTED_LIKE_PREDICATE"); },
+  ...Object.fromEntries(
+    ["eq", "and", "or", "gte", "gt", "isNull"].map(op => [
+      op,
+      (...args: unknown[]) => expression(op, ...args),
+    ])
+  ),
+  inArray: (column: unknown, values: unknown[]) =>
+    expression("or", ...values.map(value => expression("eq", column, value))),
+  notInArray: () => {
+    throw new Error("UNEXPECTED_NOT_IN_ARRAY_PREDICATE");
+  },
+  like: () => {
+    throw new Error("UNEXPECTED_LIKE_PREDICATE");
+  },
   desc: (column: unknown) => expression("desc", column),
-  sql: tagged, ENV: {}, drizzle: mockedDrizzle, createPool: mockedCreatePool,
-}, { DATABASE_URL: "mysql://mock-only.invalid/test" });
+  sql: tagged,
+  ENV: {},
+  drizzle: mockedDrizzle,
+  createPool: mockedCreatePool,
+};
+const db: typeof import("./db") = loadIntegratedSource(
+  "./db.ts",
+  { ...storageGlobals, ...storageBudgetGlobals(storageGlobals) },
+  { DATABASE_URL: "mysql://mock-only.invalid/test" }
+);
 
 // The shared fake serializes transactions and rolls back rows; it is not a
 // substitute for an integration test against actual MySQL locking semantics.
@@ -292,7 +315,12 @@ function makeAnnotationDb() {
       return result;
     });
   };
-  return mock;
+  return withStorageBudgetQueries(
+    mock,
+    () => state.rows,
+    () => state.operations,
+    () => virtualLedger
+  );
 }
 
 const op1 = "123e4567-e89b-42d3-a456-426614174000";
@@ -329,6 +357,7 @@ const annotationById = (userId: number, paperId: number, id: number) =>
   );
 
 beforeEach(() => {
+  clearStorageTestEnvironment(vi.stubEnv);
   reset();
   state.rows.paperAnnotationOperations = [];
   expect(process.env.DATABASE_URL).toBe("");
@@ -393,7 +422,11 @@ describe("idempotent paper annotations (mock database only)", () => {
       "requestFingerprint",
       "userId",
     ]);
-    expect(state.operations.map(op => [op.kind, op.table, op.mode])).toEqual([
+    expect(
+      state.operations
+        .filter(op => !op.storageBudget)
+        .map(op => [op.kind, op.table, op.mode])
+    ).toEqual([
       ["lock", "users", "update"],
       ["lock", "savedPapers", "update"],
       ["lock", "paperAnnotationOperations", "update"],
@@ -622,11 +655,9 @@ describe("idempotent paper annotations (mock database only)", () => {
     await expect(db.addPaperAnnotationOnce(3, 42, payload)).rejects.toThrow(
       "USER_NOT_FOUND"
     );
-    expect(state.operations.map(op => op.table)).toEqual([
-      "users",
-      "savedPapers",
-      "users",
-    ]);
+    expect(
+      state.operations.filter(op => !op.storageBudget).map(op => op.table)
+    ).toEqual(["users", "savedPapers", "users"]);
     expect(state.rows.paperAnnotationOperations).toEqual(before);
   });
 
@@ -682,8 +713,7 @@ describe("idempotent paper annotations (mock database only)", () => {
       results.filter(result => result.status === "fulfilled")
     ).toHaveLength(1);
     const rejection = results.find(result => result.status === "rejected") as
-      | PromiseRejectedResult
-      | undefined;
+      PromiseRejectedResult | undefined;
     expect(rejection?.reason).toHaveProperty(
       "message",
       "ANNOTATION_OPERATION_LIMIT"
@@ -724,9 +754,9 @@ describe("idempotent paper annotations (mock database only)", () => {
 
   it("scopes allocation sequences to both the owner and the paper", async () => {
     virtualLedger = [
-      { userId: 1, paperId: 42, count: 100_000 },
+      { userId: 1, paperId: 42, count: 99_980 },
       // The same paper ID under another user catches a missing user predicate.
-      { userId: 2, paperId: 43, count: 99_999 },
+      { userId: 2, paperId: 43, count: 99_980 },
       { userId: 1, paperId: 43, count: 7 },
       { userId: 2, paperId: 44, count: 3 },
     ];
@@ -738,6 +768,9 @@ describe("idempotent paper annotations (mock database only)", () => {
       status: "saved",
       id: 2,
     });
+    // Independently exercise the unchanged per-paper ceiling after successful
+    // allocations below the new account-wide retained ledger cap.
+    virtualLedger[0].count = 100_000;
     await expect(
       db.addPaperAnnotationOnce(1, 42, { ...payload, operationId: op2 })
     ).rejects.toThrow("ANNOTATION_OPERATION_LIMIT");
@@ -839,7 +872,11 @@ describe("idempotent paper annotations (mock database only)", () => {
         lockMode: "update",
         steps: ["from", "where", "limit", "for"],
       });
-      expect(state.operations.map(op => [op.kind, op.table, op.mode])).toEqual([
+      expect(
+        state.operations
+          .filter(op => !op.storageBudget)
+          .map(op => [op.kind, op.table, op.mode])
+      ).toEqual([
         ["lock", "users", "update"],
         ["lock", "savedPapers", "update"],
         ["lock", "paperAnnotationOperations", "update"],
@@ -996,7 +1033,9 @@ describe("annotation transaction deadlock retries (mock database only)", () => {
         { annotations: [], ledger: [] },
       ]);
       expect(
-        state.operations.filter(op => op.kind === "lock").map(op => op.table)
+        state.operations
+          .filter(op => op.kind === "lock" && !op.storageBudget)
+          .map(op => op.table)
       ).toEqual([
         "users",
         "savedPapers",
@@ -1228,7 +1267,10 @@ describe("ledger readiness (mock database only)", () => {
       userId: field("paperAnnotationOperations", "userId"),
       operationId: field("paperAnnotationOperations", "operationId"),
       paperId: field("paperAnnotationOperations", "paperId"),
-      requestFingerprint: field("paperAnnotationOperations", "requestFingerprint"),
+      requestFingerprint: field(
+        "paperAnnotationOperations",
+        "requestFingerprint"
+      ),
       annotationId: field("paperAnnotationOperations", "annotationId"),
       allocationNumber: field("paperAnnotationOperations", "allocationNumber"),
       createdAt: field("paperAnnotationOperations", "createdAt"),
@@ -1279,4 +1321,8 @@ describe("ledger readiness (mock database only)", () => {
   });
 });
 
-afterEach(() => { expect(process.env.DATABASE_URL).toBe(""); vi.unstubAllEnvs(); });
+afterEach(() => {
+  expect(process.env.DRIZZLE_DATABASE_URL).toBe("");
+  expect(process.env.DATABASE_URL).toBe("");
+  vi.unstubAllEnvs();
+});

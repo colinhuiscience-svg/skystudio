@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getSavedPaper: vi.fn(),
   addPendingFeedback: vi.fn(),
   addFeedback: vi.fn(),
+  preflightFeedbackStorage: vi.fn(),
   updateProfile: vi.fn(),
   recordEvent: vi.fn(),
   safeSelfUser: vi.fn(
@@ -131,6 +132,7 @@ beforeEach(() => {
   mocks.getArticleById.mockImplementation(
     async () => article && { ...article }
   );
+  mocks.preflightFeedbackStorage.mockResolvedValue(null);
   mocks.getSavedPaper.mockImplementation(async () => paper && { ...paper });
   mocks.assertTeamAccess.mockImplementation(async () => {
     if (teamDenial) throw new Error(teamDenial);
@@ -595,5 +597,81 @@ describe("manual fallback is not an authorization bypass", () => {
       })
     ).rejects.toThrow("ARTICLE_NOT_FOUND");
     noPrivateWrites();
+  });
+});
+
+describe("readiness storage admission at model boundaries", () => {
+  it("denies feedback growth before Qwen and human-fallback persistence", async () => {
+    mocks.preflightFeedbackStorage.mockRejectedValue(
+      new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "STORAGE_LIMIT_REACHED",
+      })
+    );
+    await expect(
+      caller().feedback.submit({
+        articleId: 4,
+        body: "Synthetic constructive feedback with enough detail",
+      })
+    ).rejects.toThrow("STORAGE_LIMIT_REACHED");
+    expect(mocks.reviewFeedback).not.toHaveBeenCalled();
+    expect(mocks.addPendingFeedback).not.toHaveBeenCalled();
+    expect(mocks.addFeedback).not.toHaveBeenCalled();
+  });
+  it("replays already saved feedback without inference or duplicate rewards", async () => {
+    const result = { id: 9, status: "approved", reward: 3 };
+    mocks.preflightFeedbackStorage.mockResolvedValue(result);
+    await expect(
+      caller().feedback.submit({
+        articleId: 4,
+        body: "Synthetic constructive feedback with enough detail",
+      })
+    ).resolves.toEqual(result);
+    expect(mocks.reviewFeedback).not.toHaveBeenCalled();
+    expect(mocks.addPendingFeedback).not.toHaveBeenCalled();
+    expect(mocks.addFeedback).not.toHaveBeenCalled();
+  });
+  it("preflights personal stored turns before debit and model dispatch", async () => {
+    mocks.consumeAiCredit.mockRejectedValue(
+      new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "STORAGE_LIMIT_REACHED",
+      })
+    );
+    await expect(
+      caller().concierge.send({ prompt: "Synthetic question" })
+    ).rejects.toThrow("STORAGE_LIMIT_REACHED");
+    expect(mocks.consumeAiCredit).toHaveBeenCalledWith(1, {
+      storage: "personal",
+    });
+    expect(mocks.conciergeReply).not.toHaveBeenCalled();
+    expect(mocks.refundAiCredit).not.toHaveBeenCalled();
+  });
+  it("preflights shared stored turns before debit and model dispatch", async () => {
+    mocks.consumeAiCredit.mockRejectedValue(
+      new TRPCError({
+        code: "TOO_MANY_REQUESTS",
+        message: "WRITE_RATE_LIMITED",
+      })
+    );
+    await expect(
+      caller().teams.send({ teamId: 6, prompt: "Synthetic question" })
+    ).rejects.toThrow("WRITE_RATE_LIMITED");
+    expect(mocks.consumeAiCredit).toHaveBeenCalledWith(1, { storage: "team" });
+    expect(mocks.conciergeReply).not.toHaveBeenCalled();
+    expect(mocks.refundAiCredit).not.toHaveBeenCalled();
+  });
+  it("keeps a final capacity denial actionable after an exact-context refund attempt", async () => {
+    mocks.conciergeReply.mockResolvedValue("Complete synthetic guidance");
+    mocks.addConciergeTurn.mockRejectedValue(
+      new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "STORAGE_LIMIT_REACHED",
+      })
+    );
+    await expect(
+      caller().concierge.send({ prompt: "Synthetic question" })
+    ).rejects.toThrow("STORAGE_LIMIT_REACHED");
+    expect(mocks.refundAiCredit).toHaveBeenCalledWith(1, refundContext);
   });
 });

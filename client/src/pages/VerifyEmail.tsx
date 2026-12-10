@@ -2,9 +2,17 @@ import { CheckCircle2, Cloud, LoaderCircle, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 
+export function withoutVerificationToken(href: string) {
+  const url = new URL(href);
+  url.searchParams.delete("token");
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 export default function VerifyEmail() {
   const verify = trpc.auth.verifyEmail.useMutation();
-  const [state, setState] = useState<"loading" | "success" | "error">("loading");
+  const [state, setState] = useState<"loading" | "success" | "error">(
+    "loading"
+  );
   const [message, setMessage] = useState("Verifying your email link…");
   const [retryable, setRetryable] = useState(false);
   const [token] = useState(
@@ -70,11 +78,19 @@ export default function VerifyEmail() {
     // A repeated effect setup must not consume a single-use token twice.
     if (started.current) return;
     started.current = true;
+    // The initializer captured first; retries retain the same token only in memory.
+    if (token)
+      window.history.replaceState(
+        window.history.state,
+        "",
+        withoutVerificationToken(window.location.href)
+      );
     verifyToken();
   }, []);
 
   return (
     <main className="utility-screen utility-verify sky-auth-shell sky-verify-shell">
+      <meta name="referrer" content="no-referrer" />
       <section className="sky-auth-card sky-verify-card">
         <div className="sky-brand auth-brand">
           <img

@@ -9,7 +9,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { FormEvent, KeyboardEvent, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { AuthField, SKY_LIMITS, validateAuthFields } from "@shared/validation";
 
@@ -137,6 +137,16 @@ export default function Auth() {
   const [resetToken, setResetToken] = useState(
     () => new URLSearchParams(window.location.search).get("reset") || ""
   );
+  useEffect(() => {
+    // Initializers capture before this effect. Strict-mode effect replay keeps
+    // the same in-memory token; no credential goes to browser storage.
+    if (!resetToken) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      withoutResetToken(window.location.href)
+    );
+  }, [resetToken]);
   const [email, setEmail] = useState(() => {
     try {
       return localStorage.getItem(REMEMBERED_EMAIL_KEY) || "";
@@ -401,6 +411,7 @@ export default function Auth() {
 
   return (
     <main className="utility-screen utility-auth sky-auth-shell sky-auth-prototype-shell">
+      {mode === "reset" && <meta name="referrer" content="no-referrer" />}
       <div className="sky-auth-ambient" aria-hidden="true">
         <span />
         <span />

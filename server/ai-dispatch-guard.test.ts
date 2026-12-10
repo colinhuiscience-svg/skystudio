@@ -47,7 +47,7 @@ beforeEach(() => {
     "QWEN_QUEUE_TIMEOUT_MS",
   ])
     vi.stubEnv(name, "");
-  vi.stubEnv("QWEN_BASE_URL", "http://qwen.test/v1");
+  vi.stubEnv("QWEN_BASE_URL", "https://qwen.test/v1");
   vi.stubEnv("QWEN_MODEL", MODEL);
   vi.stubGlobal(
     "fetch",

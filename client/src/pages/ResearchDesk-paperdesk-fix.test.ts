@@ -95,6 +95,16 @@ vi.mock("@/lib/trpc", () => {
     trpc: {
       useUtils: () => ({
         profile: { me: { invalidate: vi.fn() } },
+        client: {
+          research: {
+            annotationsPage: {
+              query: async (input: any) => ({
+                items: await f.fetchAnnotations(input),
+                nextCursor: null,
+              }),
+            },
+          },
+        },
         research: {
           noteForEdit: {
             fetch: f.fetchNote,
@@ -103,7 +113,11 @@ vi.mock("@/lib/trpc", () => {
               f.updateNoteCache(input, snapshot);
             },
           },
-          annotations: { fetch: f.fetchAnnotations },
+          annotationsPage: {
+            invalidate: f.refetchAnnotations,
+            cancel: vi.fn(async () => undefined),
+            setInfiniteData: vi.fn(),
+          },
         },
       }),
       research: {
@@ -113,11 +127,30 @@ vi.mock("@/lib/trpc", () => {
             refetch: f.searchRefetch,
           }),
         },
-        library: { useQuery: () => query(f.papers) },
-        annotations: {
-          useQuery: ({ paperId }: any) => ({
-            ...query(f.marks.filter(m => m.paperId === paperId)),
+        libraryPage: {
+          useInfiniteQuery: () => ({
+            ...query({
+              pages: [{ items: f.papers, nextCursor: null }],
+              pageParams: [0],
+            }),
+            hasNextPage: false,
+            fetchNextPage: vi.fn(),
+          }),
+        },
+        annotationsPage: {
+          useInfiniteQuery: ({ paperId }: any) => ({
+            ...query({
+              pages: [
+                {
+                  items: f.marks.filter(m => m.paperId === paperId),
+                  nextCursor: null,
+                },
+              ],
+              pageParams: [0],
+            }),
             refetch: f.refetchAnnotations,
+            hasNextPage: false,
+            fetchNextPage: vi.fn(),
           }),
         },
         annotationRetryReady: { useQuery: () => query({ ready: f.ready }) },

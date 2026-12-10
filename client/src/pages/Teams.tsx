@@ -2,7 +2,15 @@ import { Check, MessageCircle, Send, Users, X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { formatAiError } from "@/lib/aiErrors";
+import {
+  flattenHistoryPages,
+  HistoryPagination,
+  nextHistoryPage,
+} from "@/lib/pagination";
+import { storageErrorMessage } from "@/lib/storageErrors";
 import { getClientAuthorization } from "@/lib/authSession";
+import { SafetyControls } from "@/components/FeedbackReviewPanel";
+import { hasWorkspaceDirtyWork } from "@/components/BetaDialog";
 import { SKY_LIMITS } from "@shared/validation";
 import { canAttemptAiCredit } from "@shared/aiAllowance";
 
@@ -28,7 +36,7 @@ const teamUiSessions = new Map<number, TeamUiSession>();
 export function hasTeamDrafts(accountId?: number) {
   if (!accountId) return false;
   return [...(teamUiSessions.get(accountId)?.drafts.values() || [])].some(
-    (draft) => Boolean(draft.value.trim()),
+    draft => Boolean(draft.value.trim())
   );
 }
 function getTeamUiSession(accountId?: number): TeamUiSession {
@@ -54,8 +62,8 @@ function teamErrorMessage(error: unknown): string {
   // Known consent/allowance denials disable AI, but do not revoke authorized history.
   if (
     value.data?.code === "FORBIDDEN" &&
-    !["CONSENT_REQUIRED", "CREDITS_REQUIRED", "PLAN_REQUIRED"].some((code) =>
-      message.includes(code),
+    !["CONSENT_REQUIRED", "CREDITS_REQUIRED", "PLAN_REQUIRED"].some(code =>
+      message.includes(code)
     )
   )
     return `${message} TEAM_ACCESS_DENIED`;
@@ -91,7 +99,7 @@ export function isTeamAccessRestricted(message: string) {
     "EMAIL_LOGIN_REQUIRED",
     "EMAIL_NOT_VERIFIED",
     "AI_AUTHORIZATION_UNAVAILABLE",
-  ].some((code) => message.includes(code));
+  ].some(code => message.includes(code));
 }
 
 export function formatTeamError(message: string) {
@@ -117,7 +125,7 @@ export function formatTeamError(message: string) {
       "SESSION_REVOKED",
       "USER_NOT_FOUND",
       "EMAIL_LOGIN_REQUIRED",
-    ].some((code) => message.includes(code))
+    ].some(code => message.includes(code))
   )
     return "Your session or account access is no longer valid. Sign in again to view this team.";
   if (message.includes("AI_AUTHORIZATION_UNAVAILABLE"))
@@ -129,7 +137,7 @@ export function formatTeamError(message: string) {
       "PARTNERSHIP_REQUEST_NOT_FOUND",
       "PARTNERSHIP_REQUEST_ALREADY_PROCESSED",
       "PARTNERSHIP_REQUEST_STALE",
-    ].some((code) => message.includes(code))
+    ].some(code => message.includes(code))
   )
     return "This invitation is no longer pending or has already been processed. Refresh your invitations before trying again.";
   if (message.includes("PARTNERSHIP_EXISTS"))
@@ -165,7 +173,7 @@ export function formatTeamError(message: string) {
       "AI_TIMEOUT",
       "AI_BUSY",
       "SERVICE_UNAVAILABLE",
-    ].some((code) => message.includes(code))
+    ].some(code => message.includes(code))
   ) {
     // Shared formatter accepts certainty only from the exact whole safe message.
     // Raw prose and embedded/legacy tokens cannot establish a credit return.
@@ -304,7 +312,7 @@ export default function TeamsView({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (![...session.drafts.values()].some((draft) => draft.value.trim()))
+      if (![...session.drafts.values()].some(draft => draft.value.trim()))
         return;
       event.preventDefault();
       event.returnValue = "";
@@ -330,29 +338,38 @@ export default function TeamsView({
       void utils.teams.list.invalidate();
       refreshPartnerships();
     },
-    onError: (error) => showToast(formatTeamError(teamErrorMessage(error))),
+    onError: error =>
+      showToast(
+        storageErrorMessage(error) ?? formatTeamError(teamErrorMessage(error))
+      ),
   });
   const reject = trpc.partnerships.reject.useMutation({
-    onSuccess: (result) => {
+    onSuccess: result => {
       showToast(
         result.changed
           ? "Invitation declined."
-          : "This invitation is no longer pending. Refreshing invitations.",
+          : "This invitation is no longer pending. Refreshing invitations."
       );
       refreshPartnerships();
     },
-    onError: (error) => showToast(formatTeamError(teamErrorMessage(error))),
+    onError: error =>
+      showToast(
+        storageErrorMessage(error) ?? formatTeamError(teamErrorMessage(error))
+      ),
   });
   const cancel = trpc.partnerships.cancel.useMutation({
-    onSuccess: (result) => {
+    onSuccess: result => {
       showToast(
         result.changed
           ? "Outgoing invitation cancelled."
-          : "This invitation is no longer pending. Refreshing invitations.",
+          : "This invitation is no longer pending. Refreshing invitations."
       );
       refreshPartnerships();
     },
-    onError: (error) => showToast(formatTeamError(teamErrorMessage(error))),
+    onError: error =>
+      showToast(
+        storageErrorMessage(error) ?? formatTeamError(teamErrorMessage(error))
+      ),
   });
   const leave = trpc.teams.leave.useMutation({
     onSuccess: (result: { left: true }, input: { teamId: number }) => {
@@ -360,16 +377,19 @@ export default function TeamsView({
       session.leftTeamIds.add(input.teamId);
       // Reset only local query caches. No message/history deletion is requested.
       void utils.teams.messages.reset({ teamId: input.teamId });
+      void utils.teams.messagesPage.reset({ teamId: input.teamId });
       void utils.teams.consent.reset({ teamId: input.teamId });
       selectTeam(session.selectedTeamId);
       void utils.teams.list.invalidate();
       refreshPartnerships();
       showToast(
-        "You left the team. Shared contributions and history are preserved for authorized members; your room access is closed.",
+        "You left the team. Shared contributions and history are preserved for authorized members; your room access is closed."
       );
     },
     onError: (error: unknown) =>
-      showToast(formatTeamError(teamErrorMessage(error))),
+      showToast(
+        storageErrorMessage(error) ?? formatTeamError(teamErrorMessage(error))
+      ),
   });
   const leaveTeam = (teamId: number) => {
     if (
@@ -377,19 +397,23 @@ export default function TeamsView({
       getClientAuthorization().blocked ||
       leave.isPending ||
       typeof window === "undefined" ||
+      (hasWorkspaceDirtyWork() &&
+        !window.confirm(
+          "Leave this room with an unsaved report? Choose Cancel to keep its explanation here."
+        )) ||
       !window.confirm(
-        "Leave this team? You will permanently lose access to this room and its saved conversation. Your teammate's access and all shared contributions/history are preserved. Any unsent question is not sent to the team. This cannot be undone. Choose Cancel to stay.",
+        "Leave this team? You will permanently lose access to this room and its saved conversation. Your teammate's access and all shared contributions/history are preserved. Any unsent question is not sent to the team. This cannot be undone. Choose Cancel to stay."
       )
     )
       return;
     leave.mutate({ teamId });
   };
   const availableTeams = (teams.data || []).filter(
-    (item) => !session.leftTeamIds.has(item.id),
+    item => !session.leftTeamIds.has(item.id)
   );
-  const loadedTeam = availableTeams.find((item) => item.id === selectedTeam);
+  const loadedTeam = availableTeams.find(item => item.id === selectedTeam);
   const retainedRoom = useRef<{ accountId?: number; team: TeamSummary } | null>(
-    null,
+    null
   );
   if (loadedTeam && !authorizationBlocked)
     retainedRoom.current = { accountId: user.id, team: loadedTeam };
@@ -448,11 +472,14 @@ export default function TeamsView({
       )}
       {(accept.error || reject.error || cancel.error || leave.error) && (
         <div className="sky-intentional-error" role="alert">
-          {formatTeamError(
-            teamErrorMessage(
-              accept.error || reject.error || cancel.error || leave.error,
-            ),
-          )}
+          {storageErrorMessage(
+            accept.error || reject.error || cancel.error || leave.error
+          ) ??
+            formatTeamError(
+              teamErrorMessage(
+                accept.error || reject.error || cancel.error || leave.error
+              )
+            )}
         </div>
       )}
       {requests.data?.length &&
@@ -469,7 +496,7 @@ export default function TeamsView({
               {requests.data.length} waiting
             </span>
           </div>
-          {requests.data.map((request) => (
+          {requests.data.map(request => (
             <div className="sky-request-row" key={request.id}>
               <div>
                 <strong>{request.requesterName || "Student"}</strong>
@@ -553,7 +580,7 @@ export default function TeamsView({
               </div>
               <span className="sky-chip gold">{sent.data?.length} pending</span>
             </div>
-            {sent.data?.map((request) => (
+            {sent.data?.map(request => (
               <div className="sky-request-row" key={request.id}>
                 <div>
                   <strong>{request.recipientName || "Student"}</strong>
@@ -633,13 +660,23 @@ export default function TeamsView({
             </div>
           ) : availableTeams.length ? (
             <div className="sky-team-list">
-              {availableTeams.map((item) => (
+              {availableTeams.map(item => (
                 <button
                   type="button"
                   key={item.id}
                   aria-pressed={team?.id === item.id}
                   className={`sky-team-item ${team?.id === item.id ? "active" : ""}`}
-                  onClick={() => selectTeam(item.id)}
+                  onClick={() => {
+                    if (
+                      item.id !== selectedTeam &&
+                      hasWorkspaceDirtyWork() &&
+                      !window.confirm(
+                        "Switch rooms with an unsaved report? Choose Cancel to keep its explanation here."
+                      )
+                    )
+                      return;
+                    selectTeam(item.id);
+                  }}
                 >
                   <span className="sky-team-icon">
                     <Users size={16} />
@@ -724,20 +761,33 @@ function TeamRoom({
       refetchOnWindowFocus: true,
       refetchOnMount: "always",
       enabled: !authorizationBlocked,
-    },
+    }
   );
-  const messages = trpc.teams.messages.useQuery(
-    { teamId: team.id },
-    { retry: false, refetchOnMount: "always", enabled: !authorizationBlocked },
+  const messages = trpc.teams.messagesPage.useInfiniteQuery(
+    { teamId: team.id, limit: 30 },
+    {
+      getNextPageParam: nextHistoryPage,
+      retry: false,
+      refetchOnMount: "always",
+      enabled: !authorizationBlocked && !session.restrictedRooms.has(team.id),
+    }
+  );
+  const messageItems = flattenHistoryPages(
+    messages.data,
+    item => item.message.id
+  ).sort(
+    (a, b) =>
+      new Date(a.message.createdAt).getTime() -
+        new Date(b.message.createdAt).getTime() || a.message.id - b.message.id
   );
   const utils = trpc.useUtils();
   const [prompt, setPrompt] = useState(
-    () => session.drafts.get(team.id)?.value || "",
+    () => session.drafts.get(team.id)?.value || ""
   );
   const inFlight = useRef(false);
   const submittedRevision = useRef<number | null>(null);
   const [accessDenied, setAccessDenied] = useState(
-    () => session.restrictedRooms.get(team.id) || "",
+    () => session.restrictedRooms.get(team.id) || ""
   );
   const updatePrompt = (value: string) => {
     const revision = (session.drafts.get(team.id)?.revision || 0) + 1;
@@ -750,7 +800,7 @@ function TeamRoom({
     setCreditsAfterSend(null);
   }, [user.aiCredits]);
   const send = trpc.teams.send.useMutation({
-    onSuccess: (result) => {
+    onSuccess: result => {
       inFlight.current = false;
       if (
         submittedRevision.current !== null &&
@@ -766,7 +816,7 @@ function TeamRoom({
       void utils.auth.me.invalidate();
       void utils.profile.me.invalidate();
     },
-    onError: (error) => {
+    onError: error => {
       inFlight.current = false;
       submittedRevision.current = null;
       const message = teamErrorMessage(error);
@@ -775,7 +825,7 @@ function TeamRoom({
         setAccessDenied(message);
       }
       setCreditsAfterSend(null);
-      showToast(formatTeamError(message));
+      showToast(storageErrorMessage(error) ?? formatTeamError(message));
       // Recheck authorization/consent; never erase a failed prompt or saved history.
       void consent.refetch();
       void messages.refetch();
@@ -839,7 +889,7 @@ function TeamRoom({
     }
     if (prompt.length > SKY_LIMITS.conciergePrompt) {
       setInputError(
-        `Keep your message to ${SKY_LIMITS.conciergePrompt} characters or fewer.`,
+        `Keep your message to ${SKY_LIMITS.conciergePrompt} characters or fewer.`
       );
       return;
     }
@@ -878,7 +928,7 @@ function TeamRoom({
       }
     } catch {
       setInputError(
-        "Access and history could not be refreshed. Your unsent question is kept; try checking access again.",
+        "Access and history could not be refreshed. Your unsent question is kept; try checking access again."
       );
     }
     void utils.profile.me.invalidate();
@@ -914,6 +964,15 @@ function TeamRoom({
         sent to Qwen. Qwen-only service is configured separately; availability
         is not guaranteed.
       </p>
+      <SafetyControls
+        targetType="team"
+        targetId={team.id}
+        label="team"
+        reference={`Team ${team.id}`}
+        selfId={user.id}
+        showToast={showToast}
+        disabled={historyUnavailable || leavePending || send.isPending}
+      />
       <div id={statusId} role="status" aria-live="polite">
         <p className="sky-muted">
           <strong>
@@ -968,6 +1027,14 @@ function TeamRoom({
           </div>
         ) : (
           <>
+            <HistoryPagination
+              count={messageItems.length}
+              noun="team messages"
+              hasNextPage={messages.hasNextPage}
+              isFetching={messages.isFetching}
+              disabled={historyUnavailable || leavePending}
+              loadMore={() => messages.fetchNextPage()}
+            />
             {messages.isError && (
               <div className="sky-intentional-error" role="status">
                 Could not refresh the conversation.{" "}
@@ -984,8 +1051,8 @@ function TeamRoom({
                 </button>
               </div>
             )}
-            {messages.data?.length
-              ? messages.data.map((item) => {
+            {messageItems.length
+              ? messageItems.map(item => {
                   const author: TeamMessageAuthor | null = item.user;
                   return (
                     <div
@@ -999,6 +1066,25 @@ function TeamRoom({
                           : author?.name || "Team member"}
                       </strong>
                       {item.message.content}
+                      <SafetyControls
+                        targetType="team"
+                        targetId={team.id}
+                        label="team message"
+                        reference={`Team ${team.id}; message ${item.message.id}`}
+                        userId={author?.id}
+                        selfId={user.id}
+                        showToast={showToast}
+                        disabled={
+                          historyUnavailable || leavePending || send.isPending
+                        }
+                        onBlocked={() => {
+                          session.restrictedRooms.set(
+                            team.id,
+                            "TEAM_CONTACT_BLOCKED"
+                          );
+                          setAccessDenied("TEAM_CONTACT_BLOCKED");
+                        }}
+                      />
                     </div>
                   );
                 })
@@ -1018,8 +1104,9 @@ function TeamRoom({
       </div>
       {send.error && !historyUnavailable && (
         <div className="sky-intentional-error" role="alert">
-          {formatTeamError(send.error.message)} Your question is kept below so
-          you can retry.
+          {storageErrorMessage(send.error) ??
+            formatTeamError(send.error.message)}{" "}
+          Your question is kept below so you can retry.
         </div>
       )}
       <form
@@ -1039,7 +1126,7 @@ function TeamRoom({
           value={prompt}
           maxLength={SKY_LIMITS.conciergePrompt}
           dir="auto"
-          onChange={(event) => {
+          onChange={event => {
             updatePrompt(event.target.value);
             setInputError("");
           }}

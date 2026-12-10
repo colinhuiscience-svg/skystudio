@@ -78,6 +78,19 @@ function normalizeEndpoint(value: string) {
       url.hash
     )
       return null;
+    // HTTP is opt-in only for controlled local services, never public hosts.
+    const localHost = [
+      "localhost",
+      "127.0.0.1",
+      "[::1]",
+      "ollama",
+      "host.docker.internal",
+    ].includes(url.hostname.toLowerCase());
+    if (
+      url.protocol === "http:" &&
+      !(localHost && process.env.QWEN_ALLOW_LOCAL_HTTP === "true")
+    )
+      return null;
     const path = url.pathname.replace(/\/+$/, "");
     if (path === "") url.pathname = "/v1/chat/completions";
     else if (path.endsWith("/v1")) url.pathname = `${path}/chat/completions`;
@@ -476,6 +489,12 @@ export async function evaluateFocus(
             reason: z.string().trim().min(1).max(500),
           })
           .strict()
+          .refine(
+            value =>
+              !value.valid ||
+              (value.normalizedFocus.length >= 2 &&
+                value.normalizedFocus.toLowerCase() !== "unassigned")
+          )
       ),
     beforeDispatch
   );
@@ -557,21 +576,33 @@ export async function conciergeReply(
           "You are SKY Concierge, a guide-only research coach for self-directed high-school and early-university students. Never invent research ideas for the user, never turn a vague prompt into a new topic on your own, and never write a full essay, paper, literature review, or submission-ready section. Use the user's own idea as the starting point. Ask one or two clarifying questions, identify assumptions, suggest a method or next test, and offer outlines or sentence starters only when requested. You may explain concepts briefly, but keep the user doing the thinking and writing. Do not pretend to be a credentialed expert, do not fabricate sources, and do not publish on the user's behalf. Respond directly to the latest message and finish every response completely.",
       };
       const current: ChatMessage = { role: "user", content: prompt };
-      let bytes = Buffer.byteLength(system.content, "utf8") + Buffer.byteLength(prompt, "utf8");
+      let bytes =
+        Buffer.byteLength(system.content, "utf8") +
+        Buffer.byteLength(prompt, "utf8");
       if (bytes > MAX_MESSAGE_BYTES)
         throw new QwenProviderError("QWEN_INVALID_INPUT");
       const fitted: ChatMessage[] = [];
       // Only adjacent user/assistant pairs are complete turns. Keep a newest
       // suffix, never an orphan answer, partial turn, or sliced historical text.
-      for (let i = recent.length - 1; i > 0 && fitted.length < MAX_HISTORY_MESSAGES; i--) {
-        if (recent[i].role !== "assistant" || recent[i - 1].role !== "user") continue;
+      for (
+        let i = recent.length - 1;
+        i > 0 && fitted.length < MAX_HISTORY_MESSAGES;
+        i--
+      ) {
+        if (recent[i].role !== "assistant" || recent[i - 1].role !== "user")
+          continue;
         const pair = [recent[i - 1], recent[i]];
-        const pairBytes = pair.reduce((size, message) => size + Buffer.byteLength(message.content, "utf8"), 0);
+        const pairBytes = pair.reduce(
+          (size, message) => size + Buffer.byteLength(message.content, "utf8"),
+          0
+        );
         const candidate = [system, ...pair, ...fitted, current];
         if (
           bytes + pairBytes > MAX_MESSAGE_BYTES ||
-          Buffer.byteLength(JSON.stringify(candidate), "utf8") > MAX_REQUEST_BYTES - REQUEST_ENVELOPE_RESERVE_BYTES
-        ) break;
+          Buffer.byteLength(JSON.stringify(candidate), "utf8") >
+            MAX_REQUEST_BYTES - REQUEST_ENVELOPE_RESERVE_BYTES
+        )
+          break;
         fitted.unshift(...pair);
         bytes += pairBytes;
         i--;

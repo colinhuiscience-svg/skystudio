@@ -17,6 +17,13 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { formatAiError } from "@/lib/aiErrors";
+import {
+  flattenHistoryPages,
+  HistoryPagination,
+  nextHistoryPage,
+  readCompleteHistory,
+} from "@/lib/pagination";
+import { isStorageDenial, storageErrorMessage } from "@/lib/storageErrors";
 import { markedSegments } from "@/lib/annotatedText";
 import { canAttemptAiCredit } from "@shared/aiAllowance";
 
@@ -64,6 +71,7 @@ type MarkOperation = {
 type RejectedMarkSave = {
   operationId: string;
   input: MarkInput;
+  rejectionMessage?: string;
 };
 type RestoreOperation = {
   item: Annotation;
@@ -174,7 +182,9 @@ export default function ResearchDesk({
   const restoreOperations = useRef(new Map<string, RestoreOperation>());
   const pendingDeletions = useRef(new Map<string, Annotation>());
   const removedMarks = useRef(new Map<string, Annotation>());
-  const quotaRejectedRestores = useRef(new Map<string, Annotation[]>());
+  const quotaRejectedRestores = useRef(
+    new Map<string, (Annotation & { rejectionMessage?: string })[]>()
+  );
   const quotaRejectedSaves = useRef(new Map<string, RejectedMarkSave[]>());
   const [notes, setNotes] = useState("");
   const noteDrafts = useRef(new Map<string, string>());
@@ -209,11 +219,25 @@ export default function ResearchDesk({
     { query: submitted, source },
     { enabled: submitted.length >= 2 }
   );
-  const library = trpc.research.library.useQuery();
-  const annotations = trpc.research.annotations.useQuery(
-    { paperId: active?.id || 1 },
-    { enabled: Boolean(active?.id) }
+  const library = trpc.research.libraryPage.useInfiniteQuery(
+    { limit: 30 },
+    { getNextPageParam: nextHistoryPage, retry: false }
   );
+  const libraryItems = flattenHistoryPages(library.data);
+  const annotations = trpc.research.annotationsPage.useInfiniteQuery(
+    { paperId: active?.id || 1, limit: 30 },
+    {
+      enabled: Boolean(active?.id),
+      getNextPageParam: nextHistoryPage,
+      retry: false,
+    }
+  );
+  const annotationItems = flattenHistoryPages(annotations.data).filter(
+    item => item.paperId === active?.id
+  );
+  // Always refresh the captured paper's complete loaded page set, not a reused observer.
+  const refreshMarks = (paperId: number) =>
+    utils.research.annotationsPage.invalidate({ paperId });
   const annotationRetryReady = trpc.research.annotationRetryReady.useQuery(
     undefined,
     {
@@ -234,13 +258,16 @@ export default function ResearchDesk({
       void library.refetch();
       showToast("Saved to your paper library");
     },
-    onError: () =>
-      showToast("Paper could not be saved. Retry without closing the reader."),
+    onError: error =>
+      showToast(
+        storageErrorMessage(error) ??
+          "Paper could not be saved. Retry without closing the reader."
+      ),
   });
   const saveAnnotation = trpc.research.annotate.useMutation({
     onSuccess: (id, variables) => {
+      void refreshMarks(variables.paperId);
       if (!isPositiveId(id)) {
-        void annotations.refetch();
         showToast(
           "Mark save could not be confirmed. Check saved marks before retrying; your draft remains here."
         );
@@ -248,19 +275,20 @@ export default function ResearchDesk({
       }
       if (activeRef.current?.id === variables.paperId) {
         setLastAdded({ ...variables, id, note: variables.note || null });
-        void annotations.refetch();
       }
       showToast("Mark saved and available after reload");
     },
-    onError: () => {
-      void annotations.refetch();
+    onError: (error, variables) => {
+      void refreshMarks(variables.paperId);
       showToast(
-        "Mark save could not be confirmed. Check saved marks before retrying; your draft remains here."
+        storageErrorMessage(error) ??
+          "Mark save could not be confirmed. Check saved marks before retrying; your draft remains here."
       );
     },
   });
   const saveAnnotationOnce = trpc.research.annotateOnce.useMutation({
     onSuccess: (result, variables) => {
+      void refreshMarks(variables.paperId);
       if (!savedMarkResult(result)) {
         showToast(
           "Mark save could not be confirmed. Your draft is still here; retrying this same save is safe."
@@ -274,7 +302,6 @@ export default function ResearchDesk({
             id: result.id,
             note: variables.note || null,
           });
-        void annotations.refetch();
       }
       showToast(
         result.status === "saved"
@@ -282,12 +309,13 @@ export default function ResearchDesk({
           : "That earlier mark was already removed; it was not recreated."
       );
     },
-    onError: error => {
-      void annotations.refetch();
+    onError: (error, variables) => {
+      void refreshMarks(variables.paperId);
       showToast(
-        isAnnotationOperationLimit(error)
-          ? "The paper has reached its mark-operation limit. New marks and restorations cannot be saved for it; existing marks can still be removed."
-          : "Mark save could not be confirmed. Your draft is still here; retrying this same save is safe."
+        storageErrorMessage(error) ??
+          (isAnnotationOperationLimit(error)
+            ? "The paper has reached its mark-operation limit. New marks and restorations cannot be saved for it; existing marks can still be removed."
+            : "Mark save could not be confirmed. Your draft is still here; retrying this same save is safe.")
       );
     },
   });
@@ -301,15 +329,17 @@ export default function ResearchDesk({
         return;
       }
       if (lastAdded?.id === variables.id) setLastAdded(null);
-      void annotations.refetch();
       showToast(
         result.status === "removed"
           ? "Mark removed"
           : "That mark is no longer in your saved marks."
       );
     },
-    onError: () =>
-      showToast("Mark removal could not be confirmed. You can retry safely."),
+    onError: error =>
+      showToast(
+        storageErrorMessage(error) ??
+          "Mark removal could not be confirmed. You can retry safely."
+      ),
   });
   const annotationIsPending =
     saveAnnotation.isPending || saveAnnotationOnce.isPending;
@@ -342,13 +372,13 @@ export default function ResearchDesk({
   // User-requested rendering can still be slow at pathological scales.
   const deferLargeMarkWork =
     !showAllMarkSegments &&
-    (annotations.data?.length || 0) * abstractText.length > 30_000_000;
+    annotationItems.length * abstractText.length > 30_000_000;
   const markedAbstract = useMemo(
     () =>
       deferLargeMarkWork
         ? []
-        : markedSegments(abstractText, annotations.data || [], quote),
-    [abstractText, annotations.data, quote, deferLargeMarkWork]
+        : markedSegments(abstractText, annotationItems, quote),
+    [abstractText, annotations.data, active?.id, quote, deferLargeMarkWork]
   );
   const deferManySegments =
     !showAllMarkSegments && markedAbstract.length > 3000;
@@ -385,24 +415,38 @@ export default function ResearchDesk({
       // A query observer may be reused for a different paper while awaiting a
       // refresh. Fetch by the explicit query key, and reject even that result
       // if the reader was switched away and back during the request.
-      const result = await utils.research.annotations.fetch(
-        { paperId },
-        { staleTime: 0 }
+      await utils.research.annotationsPage.cancel({ paperId, limit: 30 });
+      const isCurrent = () =>
+        alive.current &&
+        paperContextVersion.current === contextVersion &&
+        operation.verificationAttempt === attempt &&
+        paperKey(activeRef.current) === key &&
+        activeRef.current?.id === paperId;
+      const result = await readCompleteHistory(
+        cursor =>
+          utils.client.research.annotationsPage.query({
+            paperId,
+            limit: 30,
+            cursor,
+          }),
+        item =>
+          isPositiveId(item.id) &&
+          item.paperId === paperId &&
+          typeof item.quote === "string",
+        isCurrent
       );
       if (
         paperContextVersion.current !== contextVersion ||
         operation.verificationAttempt !== attempt ||
         paperKey(activeRef.current) !== key ||
         activeRef.current?.id !== paperId ||
-        !Array.isArray(result) ||
-        !result.every(
-          item =>
-            isPositiveId(item.id) &&
-            item.paperId === paperId &&
-            typeof item.quote === "string"
-        )
+        !isCurrent()
       )
         throw new Error("INVALID_MARK_LIST_RESPONSE");
+      utils.research.annotationsPage.setInfiniteData(
+        { paperId, limit: 30 },
+        result
+      );
       operation.verification = "ready";
     } catch {
       if (operation.verificationAttempt === attempt)
@@ -450,7 +494,7 @@ export default function ResearchDesk({
     window.speechSynthesis?.cancel();
     setIsReading(false);
     setCitationCopied(false);
-    const saved = library.data?.find(
+    const saved = libraryItems.find(
       item =>
         item.source === paper.source && item.externalId === paper.externalId
     );
@@ -589,7 +633,8 @@ export default function ResearchDesk({
         void loadLatestNote(key, paperId);
       } else {
         showToast(
-          "Save could not be confirmed. Your draft remains here; check the latest notes or download a copy."
+          storageErrorMessage(error) ??
+            "Save could not be confirmed. Your draft remains here; check the latest notes or download a copy."
         );
       }
     }
@@ -660,6 +705,26 @@ export default function ResearchDesk({
         updateDirty();
       }
     };
+    const retainDeniedSave = (error: unknown) => {
+      if (
+        (!isAnnotationOperationLimit(error) && !isStorageDenial(error)) ||
+        markOperations.current.get(key) !== operation
+      )
+        return;
+      const operationId =
+        operation.id ?? `legacy:${JSON.stringify(operation.input)}`;
+      const retained = quotaRejectedSaves.current.get(key) || [];
+      if (!retained.some(item => item.operationId === operationId))
+        quotaRejectedSaves.current.set(key, [
+          ...retained,
+          {
+            operationId,
+            input: { ...operation.input },
+            rejectionMessage: storageErrorMessage(error) ?? undefined,
+          },
+        ]);
+      complete(false);
+    };
     if (operation.mode === "safe") {
       saveAnnotationOnce.mutate(
         { ...operation.input, operationId: operation.id! },
@@ -667,22 +732,7 @@ export default function ResearchDesk({
           onSuccess: result => {
             if (savedMarkResult(result)) complete(result.status === "saved");
           },
-          onError: error => {
-            if (
-              !isAnnotationOperationLimit(error) ||
-              markOperations.current.get(key) !== operation
-            )
-              return;
-            // Preserve the submitted snapshot even if the composer has since
-            // changed (or changes later). This notice is not a pending retry.
-            const retained = quotaRejectedSaves.current.get(key) || [];
-            if (!retained.some(item => item.operationId === operation.id))
-              quotaRejectedSaves.current.set(key, [
-                ...retained,
-                { operationId: operation.id!, input: { ...operation.input } },
-              ]);
-            complete(false);
-          },
+          onError: retainDeniedSave,
         }
       );
     } else {
@@ -690,6 +740,7 @@ export default function ResearchDesk({
         onSuccess: id => {
           if (isPositiveId(id)) complete(true);
         },
+        onError: retainDeniedSave,
       });
     }
   };
@@ -762,6 +813,7 @@ export default function ResearchDesk({
       { id: item.id },
       {
         onSuccess: result => {
+          void refreshMarks(item.paperId);
           if (
             !isRecord(result) ||
             (result.status !== "removed" && result.status !== "absent")
@@ -844,6 +896,23 @@ export default function ResearchDesk({
         updateDirty();
       }
     };
+    const retainDeniedRestore = (error: unknown) => {
+      if (
+        (!isAnnotationOperationLimit(error) && !isStorageDenial(error)) ||
+        restoreOperations.current.get(key) !== selectedOperation
+      )
+        return;
+      const retained = quotaRejectedRestores.current.get(key) || [];
+      if (!retained.some(mark => mark.id === item.id))
+        quotaRejectedRestores.current.set(key, [
+          ...retained,
+          {
+            ...item,
+            rejectionMessage: storageErrorMessage(error) ?? undefined,
+          },
+        ]);
+      complete(false);
+    };
     if (selectedOperation.mode === "safe") {
       saveAnnotationOnce.mutate(
         { ...input, operationId: selectedOperation.id! },
@@ -852,19 +921,7 @@ export default function ResearchDesk({
             if (!savedMarkResult(result)) return;
             complete(result.status === "saved");
           },
-          onError: error => {
-            if (
-              !isAnnotationOperationLimit(error) ||
-              restoreOperations.current.get(key) !== selectedOperation
-            )
-              return;
-            // Keep the rejected mark even if a later deletion replaces the
-            // paper's normal undo slot. Ambiguous errors keep their identity.
-            const retained = quotaRejectedRestores.current.get(key) || [];
-            if (!retained.some(mark => mark.id === item.id))
-              quotaRejectedRestores.current.set(key, [...retained, item]);
-            complete(false);
-          },
+          onError: retainDeniedRestore,
         }
       );
     } else {
@@ -872,6 +929,7 @@ export default function ResearchDesk({
         onSuccess: id => {
           if (isPositiveId(id)) complete(true);
         },
+        onError: retainDeniedRestore,
       });
     }
   };
@@ -904,7 +962,10 @@ export default function ResearchDesk({
             paperKey(activeRef.current) === key &&
             tutorContextVersion.current === version
           )
-            showToast(formatAiError(error.message, "paper tutor"));
+            showToast(
+              storageErrorMessage(error) ??
+                formatAiError(error.message, "paper tutor")
+            );
         },
       }
     );
@@ -970,7 +1031,7 @@ export default function ResearchDesk({
           </p>
         </div>
         <span className="sky-chip mint">
-          <BookOpen size={12} /> {library.data?.length || 0} saved papers
+          <BookOpen size={12} /> {libraryItems.length} saved papers loaded
         </span>
       </div>
       <form
@@ -1022,7 +1083,22 @@ export default function ResearchDesk({
               Search your own topic or open a saved paper.
             </p>
           )}
-          {search.isFetching && <p role="status">Searching sources…</p>}
+          <p
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="sky-muted"
+          >
+            {submitted
+              ? search.isFetching
+                ? "Searching sources…"
+                : search.isError
+                  ? ""
+                  : papers.length
+                    ? `Search complete: ${papers.length} papers found${unavailableSources.length ? " from available sources" : ""}.`
+                    : "Search complete: no papers found. Try another topic or source."
+              : ""}
+          </p>
           {submitted && unavailableSources.length > 0 && (
             <p role="alert">
               Partial results:{" "}
@@ -1050,12 +1126,6 @@ export default function ResearchDesk({
               </button>
             </p>
           )}
-          {submitted &&
-            !search.isFetching &&
-            !search.isError &&
-            !papers.length && (
-              <p>No papers found. Try another topic or source.</p>
-            )}
           {papers.map(paper => (
             <button
               key={paperKey(paper)}
@@ -1081,7 +1151,7 @@ export default function ResearchDesk({
               Retry saved papers
             </button>
           )}
-          {library.data?.map(paper => (
+          {libraryItems.map(paper => (
             <button
               key={paper.id}
               className="research-result saved"
@@ -1100,6 +1170,13 @@ export default function ResearchDesk({
               )}
             </button>
           ))}
+          <HistoryPagination
+            count={libraryItems.length}
+            noun="papers"
+            hasNextPage={library.hasNextPage}
+            isFetching={library.isFetching}
+            loadMore={() => library.fetchNextPage()}
+          />
         </aside>
         <main className="research-reader sky-card">
           <div className="research-reader-head">
@@ -1220,9 +1297,19 @@ export default function ResearchDesk({
                       className="sky-quiet-btn"
                       onClick={() => setShowAllMarkSegments(true)}
                     >
-                      Show all marks (may slow this page)
+                      Show loaded marks (may slow this page)
                     </button>
                   </div>
+                )}
+                {active.id && (
+                  <p className="sky-muted" role="status">
+                    {annotationItems.length} saved marks loaded.{" "}
+                    {annotations.hasNextPage
+                      ? "Older marks are not yet loaded or highlighted; load older marks below to include them."
+                      : annotations.isError
+                        ? "The saved mark list could not be confirmed; highlights include only loaded marks."
+                        : "Highlights include the loaded saved marks."}
+                  </p>
                 )}
                 <small className="sky-muted">
                   Marks match saved quoted text in this abstract. PDF selection
@@ -1613,10 +1700,8 @@ export default function ResearchDesk({
                   key={item.operationId}
                 >
                   <p>
-                    This mark save was rejected because this paper has reached
-                    its mark-operation limit. These submitted details were not
-                    saved by this attempt; copy them before leaving the desk.
-                    Existing marks can still be removed.
+                    {item.rejectionMessage ??
+                      "This mark save was rejected because this paper has reached its mark-operation limit. These submitted details were not saved by this attempt; copy them before leaving the desk. Existing marks can still be removed."}
                   </p>
                   <p
                     style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
@@ -1654,10 +1739,8 @@ export default function ResearchDesk({
               {quotaRejectedRestores.current.get(activeKey)?.map(item => (
                 <div className="sky-consent-banner" role="status" key={item.id}>
                   <p>
-                    Undo could not restore this mark because this paper has
-                    reached its mark-operation limit. Existing marks can still
-                    be removed. These details are not saved; copy them before
-                    leaving the desk.
+                    {item.rejectionMessage ??
+                      "Undo could not restore this mark because this paper has reached its mark-operation limit. Existing marks can still be removed. These details are not saved; copy them before leaving the desk."}
                   </p>
                   <p
                     style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
@@ -1735,8 +1818,17 @@ export default function ResearchDesk({
                   Retry marks
                 </button>
               )}
+              {active.id && (
+                <HistoryPagination
+                  count={annotationItems.length}
+                  noun="marks"
+                  hasNextPage={annotations.hasNextPage}
+                  isFetching={annotations.isFetching}
+                  loadMore={() => annotations.fetchNextPage()}
+                />
+              )}
               <div className="research-annotation-list">
-                {annotations.data?.map(item => (
+                {annotationItems.map(item => (
                   <div
                     className={`research-annotation ${item.color}`}
                     key={item.id}

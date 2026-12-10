@@ -49,6 +49,10 @@ vi.mock("@/lib/trpc", () => {
         me: { useQuery: () => query(null) },
       },
       beta: { phase: { useQuery: () => query("beta") } },
+      moderation: {
+        report: { useMutation: mutation },
+        block: { useMutation: mutation },
+      },
       concierge: { preview: { useMutation: mutation } },
       profile: {
         me: {
@@ -84,26 +88,38 @@ vi.mock("@/lib/trpc", () => {
         consent: {
           useQuery: () => query(fixtures.consent, fixtures.consentError),
         },
-        messages: {
-          useQuery: () =>
-            query(
-              [
-                {
-                  message: {
-                    id: 1,
-                    role: "user",
-                    content: fixtures.messageContent,
+        messagesPage: {
+          useInfiniteQuery: () => ({
+            ...query(
+              {
+                pages: [
+                  {
+                    items: [
+                      {
+                        message: {
+                          id: 1,
+                          role: "user",
+                          content: fixtures.messageContent,
+                          createdAt: new Date("2026-01-01"),
+                        },
+                        user: {
+                          id: 2,
+                          name: "Student",
+                          profileDecoration: null,
+                          profileAccent: null,
+                        },
+                      },
+                    ],
+                    nextCursor: null,
                   },
-                  user: {
-                    id: 2,
-                    name: "Student",
-                    profileDecoration: null,
-                    profileAccent: null,
-                  },
-                },
-              ],
+                ],
+                pageParams: [null],
+              },
               fixtures.messagesError
             ),
+            hasNextPage: false,
+            fetchNextPage: vi.fn(),
+          }),
         },
         send: { useMutation: mutation },
         leave: { useMutation: mutation },
@@ -113,8 +129,13 @@ vi.mock("@/lib/trpc", () => {
           list: { invalidate: vi.fn() },
           consent: { invalidate: vi.fn(), reset: vi.fn() },
           messages: { invalidate: vi.fn(), reset: vi.fn() },
+          messagesPage: { invalidate: vi.fn(), reset: vi.fn() },
         },
-        partnerships: { incoming: { invalidate: vi.fn() }, sent: { invalidate: vi.fn() }, usage: { invalidate: vi.fn() } },
+        partnerships: {
+          incoming: { invalidate: vi.fn() },
+          sent: { invalidate: vi.fn() },
+          usage: { invalidate: vi.fn() },
+        },
         profile: { me: { invalidate: vi.fn() } },
         auth: { me: { invalidate: vi.fn() } },
       }),
@@ -320,7 +341,12 @@ describe("beta supporting UI regression contracts", () => {
 
   it("enforces sender allowance, exact two-person consent, credits and fail-closed status", () => {
     const base = {
-      user: { premium: true, planTier: "nebula", aiProcessingConsent: true, aiCreditsResetAt: new Date("2099-01-01") },
+      user: {
+        premium: true,
+        planTier: "nebula",
+        aiProcessingConsent: true,
+        aiCreditsResetAt: new Date("2099-01-01"),
+      },
       credits: 1,
       consent: { allConsented: true, memberCount: 2, consentingCount: 2 },
     };

@@ -8,6 +8,7 @@ import {
 import { promisify } from "node:util";
 import type { Request, Response } from "express";
 import { COOKIE_NAME } from "@shared/const";
+import type { User } from "../drizzle/schema";
 import * as db from "./db";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { sdk } from "./_core/sdk";
@@ -21,6 +22,10 @@ import {
 import { resolveEmailOrigin } from "./trustedOrigins";
 
 const scrypt = promisify(scryptCallback);
+// A valid-format, non-account hash makes missing/non-email identities perform the
+// same 64-byte scrypt verification. Eligibility is checked separately, never granted
+// by a dummy comparison. No account credentials or startup hashing are involved.
+const DUMMY_PASSWORD_HASH = `scrypt$00000000000000000000000000000000$${"0".repeat(128)}`;
 const VERIFICATION_TTL_MS = 1000 * 60 * 60 * 24;
 const EMAIL_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const EMAIL_TIMEOUT_MS = 10_000;
@@ -85,6 +90,52 @@ async function verifyPassword(password: string, encoded: string) {
   const actual = (await scrypt(password, salt, 64)) as Buffer;
   const expected = Buffer.from(expectedHex, "hex");
   return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+export async function verifyCurrentEmailPassword(
+  req: Request,
+  session: Pick<User, "id" | "openId" | "sessionVersion">,
+  currentPassword: string
+): Promise<void> {
+  throttleRequest("reauthenticate", req);
+  enforceAuthThrottle(`reauthenticate:user:${session.id}`);
+  const loadCurrentUser = async () => {
+    let user;
+    try {
+      user = await db.getUserById(session.id);
+    } catch {
+      throw new Error("AUTH_SERVICE_UNAVAILABLE");
+    }
+    if (
+      !user?.email ||
+      user.id !== session.id ||
+      user.openId !== session.openId ||
+      user.loginMethod !== "email" ||
+      !user.passwordHash ||
+      !user.emailVerifiedAt ||
+      !Number.isSafeInteger(session.sessionVersion) ||
+      session.sessionVersion < 0 ||
+      user.sessionVersion !== session.sessionVersion
+    )
+      throw new Error("SESSION_REVOKED");
+    return user;
+  };
+  const user = await loadCurrentUser();
+  // Capture the hash before yielding to scrypt; never trust the request-context hash.
+  const passwordHash = user.passwordHash!;
+  const email = user.email;
+  let passwordValid: boolean;
+  try {
+    passwordValid = await verifyPassword(currentPassword, passwordHash);
+  } catch {
+    throw new Error("AUTH_SERVICE_UNAVAILABLE");
+  }
+  if (!passwordValid) throw new Error("INVALID_CREDENTIALS");
+  // Logout/reset/retirement can happen while hashing. Recheck before the caller's
+  // destructive action. This creates no login, entitlement, invite claim or session.
+  const refreshed = await loadCurrentUser();
+  if (refreshed.passwordHash !== passwordHash || refreshed.email !== email)
+    throw new Error("SESSION_REVOKED");
 }
 
 type EmailConfiguration = { apiKey: string; from: string; origin: string };
@@ -306,11 +357,12 @@ export async function loginWithEmail(
   const email = normalizeEmail(input.email);
   throttleRequest("login", req, email);
   const user = await db.getUserByEmail(email);
-  if (
-    !user?.passwordHash ||
-    user.loginMethod !== "email" ||
-    !(await verifyPassword(input.password, user.passwordHash))
-  )
+  const passwordHash = user?.loginMethod === "email" ? user.passwordHash : null;
+  const passwordValid = await verifyPassword(
+    input.password,
+    passwordHash || DUMMY_PASSWORD_HASH
+  );
+  if (!user?.passwordHash || user.loginMethod !== "email" || !passwordValid)
     throw new Error("INVALID_CREDENTIALS");
   if (!user.emailVerifiedAt) throw new Error("EMAIL_NOT_VERIFIED");
   if ((await getPhase()) === "beta") {
@@ -350,7 +402,11 @@ export async function verifyEmail(rawToken: string) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (
-      ["VERIFICATION_LINK_EXPIRED", "VERIFICATION_LINK_INVALID", "VERIFICATION_LINK_USED"].includes(message)
+      [
+        "VERIFICATION_LINK_EXPIRED",
+        "VERIFICATION_LINK_INVALID",
+        "VERIFICATION_LINK_USED",
+      ].includes(message)
     )
       throw new Error(message);
     // The store must throw on unavailable lookup rather than return no token.

@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Coins, Download, Send } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { DraftSession, hasDraftError, type DraftInput } from "@/lib/draftSession";
+import {
+  DraftSession,
+  hasDraftError,
+  type DraftInput,
+} from "@/lib/draftSession";
 import { SKY_LIMITS } from "@shared/validation";
+import { storageErrorMessage } from "@/lib/storageErrors";
 
 export type DraftSeed = {
   id?: number;
@@ -15,7 +20,12 @@ export type DraftSeed = {
   expectedRevisionId?: number | null;
 };
 type Props = {
-  user: { id?: number; focus?: string | null; coins?: number; focusValidated?: boolean };
+  user: {
+    id?: number;
+    focus?: string | null;
+    coins?: number;
+    focusValidated?: boolean;
+  };
   setView: (view: "feed" | "concierge") => void;
   showToast: (text: string) => void;
   onDone: () => void;
@@ -64,6 +74,11 @@ export default function ComposerWorkspace({
   const publicationInFlight = useRef(false);
   const [confirmationNeeded, setConfirmationNeeded] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
+  const [autosavePaused, setAutosavePaused] = useState(false);
+  const pauseReason = useRef<unknown>(null);
+  const [failedSnapshotKey, setFailedSnapshotKey] = useState<string | null>(
+    null
+  );
   const input: DraftInput = {
     title,
     abstract,
@@ -77,18 +92,21 @@ export default function ComposerWorkspace({
   // The untouched editor is the baseline, including raw editable tag text.
   const key = JSON.stringify({ title, abstract, body, focus, tags });
   const [savedKey, setSavedKey] = useState(key);
-  const dirty =
-    key !== savedKey ||
-    busy ||
-    publishing ||
-    confirmationNeeded;
+  const dirty = key !== savedKey || busy || publishing || confirmationNeeded;
   const alive = useRef(true);
   const callbacks = useRef({ onDraftSaved, onDirtyChange });
   callbacks.current = { onDraftSaved, onDirtyChange };
   const session = useRef<DraftSession | null>(null);
   if (!session.current)
     session.current = new DraftSession(
-      save.mutateAsync,
+      snapshot => {
+        // Also stop saves already queued before an earlier denial arrived.
+        if (pauseReason.current) return Promise.reject(pauseReason.current);
+        return save.mutateAsync(snapshot).catch(error => {
+          if (storageErrorMessage(error)) pauseReason.current = error;
+          throw error;
+        });
+      },
       publish.mutateAsync,
       draft?.id,
       draft?.clientDraftId || undefined,
@@ -122,7 +140,8 @@ export default function ComposerWorkspace({
   const validTags =
     input.tags.length <= SKY_LIMITS.articleTags &&
     input.tags.every(tag => tag.length <= SKY_LIMITS.articleTag);
-  const canSave = validTags && !saveConflict && (key !== savedKey || Boolean(id));
+  const canSave =
+    validTags && !saveConflict && (key !== savedKey || Boolean(id));
 
   useEffect(() => {
     alive.current = true;
@@ -133,17 +152,20 @@ export default function ComposerWorkspace({
   }, []);
   useEffect(() => {
     if (!draft?.id) return;
-    void session.current!.recoverPublication().then(pending => {
-      if (alive.current && pending) {
-        setConfirmationNeeded(true);
-        setStatus(
-          "This article is already published. Confirm publication to recover the original result; published content will not change."
-        );
-      }
-    }).catch(() => {
-      // An unavailable read is not proof of publication. The explicit save
-      // result remains a recovery path; never expose unknown transport text.
-    });
+    void session
+      .current!.recoverPublication()
+      .then(pending => {
+        if (alive.current && pending) {
+          setConfirmationNeeded(true);
+          setStatus(
+            "This article is already published. Confirm publication to recover the original result; published content will not change."
+          );
+        }
+      })
+      .catch(() => {
+        // An unavailable read is not proof of publication. The explicit save
+        // result remains a recovery path; never expose unknown transport text.
+      });
   }, []);
   useEffect(() => {
     callbacks.current.onDirtyChange?.(dirty);
@@ -160,8 +182,17 @@ export default function ComposerWorkspace({
   }, [dirty]);
 
   const persist = async (snapshot: DraftInput, manual = false) => {
-    if (!canSave || publicationInFlight.current || session.current!.needsPublishConfirmation)
+    if (autosavePaused && !manual) return;
+    if (
+      !canSave ||
+      publicationInFlight.current ||
+      session.current!.needsPublishConfirmation
+    )
       return;
+    if (manual) {
+      pauseReason.current = null;
+      setAutosavePaused(false);
+    }
     const snapshotKey = key;
     setActiveOperations(count => count + 1);
     setStatus("Saving private draft…");
@@ -179,6 +210,7 @@ export default function ComposerWorkspace({
       if (alive.current) {
         setId(savedId);
         setSavedKey(snapshotKey);
+        setFailedSnapshotKey(null);
         if (!publicationInFlight.current)
           setStatus(
             `Saved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
@@ -188,15 +220,23 @@ export default function ComposerWorkspace({
       }
     } catch (error) {
       if (alive.current) {
+        setFailedSnapshotKey(snapshotKey);
         const conflict = hasDraftError(error, "DRAFT_CONFLICT");
         const pending = session.current!.needsPublishConfirmation;
         setSaveConflict(conflict);
         setConfirmationNeeded(pending);
-        const message = conflict
-          ? "A newer saved revision exists. Your edits are still here. Download a copy, then reopen the draft from your library before saving."
-          : pending
-            ? "This article is already published. Confirm publication to recover the original result; published content will not change."
-            : "Save failed. Keep this page open, retry, or download your draft.";
+        const storageMessage = storageErrorMessage(error);
+        if (storageMessage) {
+          pauseReason.current = error;
+          setAutosavePaused(true);
+        }
+        const message =
+          storageMessage ??
+          (conflict
+            ? "A newer saved revision exists. Your edits are still here. Download a copy, then reopen the draft from your library before saving."
+            : pending
+              ? "This article is already published. Confirm publication to recover the original result; published content will not change."
+              : "Save failed. Keep this page open, retry, or download your draft.");
         setStatus(message);
         if (manual) showToast(message);
       }
@@ -206,9 +246,12 @@ export default function ComposerWorkspace({
   };
   useEffect(() => {
     if (
+      busy ||
+      autosavePaused ||
       publishing ||
       confirmationNeeded ||
       key === savedKey ||
+      key === failedSnapshotKey ||
       !canSave
     )
       return;
@@ -216,7 +259,16 @@ export default function ComposerWorkspace({
       void persist(input);
     }, 3500);
     return () => window.clearTimeout(timer);
-  }, [key, savedKey, publishing, confirmationNeeded, canSave]);
+  }, [
+    key,
+    savedKey,
+    busy,
+    autosavePaused,
+    failedSnapshotKey,
+    publishing,
+    confirmationNeeded,
+    canSave,
+  ]);
 
   const rememberPersistedDraft = () => {
     const persisted = session.current!.persistedDraft;
@@ -250,6 +302,9 @@ export default function ComposerWorkspace({
       )
     )
       return;
+    // Publishing is also a deliberate retry, never a background attempt.
+    pauseReason.current = null;
+    setAutosavePaused(false);
     publicationInFlight.current = true;
     setPublishing(true);
     setActiveOperations(count => count + 1);
@@ -273,11 +328,18 @@ export default function ComposerWorkspace({
         const conflict = hasDraftError(error, "DRAFT_CONFLICT");
         setSaveConflict(conflict);
         setConfirmationNeeded(pending);
-        const message = conflict
-          ? "A newer saved revision exists. Your edits are still here. Download a copy, then reopen the draft from your library before publishing."
-          : pending
-            ? "Publication may already be public. Confirm the original request without changing its content."
-            : "Publication failed. Your private draft is preserved.";
+        const storageMessage = storageErrorMessage(error);
+        if (storageMessage) {
+          pauseReason.current = error;
+          setAutosavePaused(true);
+        }
+        const message =
+          storageMessage ??
+          (conflict
+            ? "A newer saved revision exists. Your edits are still here. Download a copy, then reopen the draft from your library before publishing."
+            : pending
+              ? "Publication may already be public. Confirm the original request without changing its content."
+              : "Publication failed. Your private draft is preserved.");
         setStatus(message);
         showToast(
           hasDraftError(error, "INSUFFICIENT_COINS")
@@ -405,6 +467,8 @@ export default function ComposerWorkspace({
               <span className="sky-counter" role="status">
                 {status} · {body.length.toLocaleString()} / 100,000 characters ·
                 focus: {input.focus}
+                {autosavePaused &&
+                  " · Autosave paused until you retry manually."}
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 <button className="sky-quiet-btn" onClick={download}>
@@ -414,13 +478,14 @@ export default function ComposerWorkspace({
                   className="sky-quiet-btn"
                   onClick={() => void persist(input, true)}
                   disabled={
-                    busy ||
-                    publishing ||
-                    confirmationNeeded ||
-                    !canSave
+                    busy || publishing || confirmationNeeded || !canSave
                   }
                 >
-                  {busy ? "Saving…" : "Save draft"}
+                  {busy
+                    ? "Saving…"
+                    : autosavePaused
+                      ? "Retry saving draft"
+                      : "Save draft"}
                 </button>
                 <button
                   className="sky-primary-btn"
@@ -428,7 +493,8 @@ export default function ComposerWorkspace({
                   disabled={
                     publishing ||
                     saveConflict ||
-                    (!confirmationNeeded && (!validTags || !title.trim() || !body.trim())) ||
+                    (!confirmationNeeded &&
+                      (!validTags || !title.trim() || !body.trim())) ||
                     ((user.coins ?? 0) < 1 && !confirmationNeeded)
                   }
                 >

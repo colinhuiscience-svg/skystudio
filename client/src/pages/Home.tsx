@@ -35,6 +35,12 @@ import { useTheme } from "@/contexts/ThemeContext";
 import { trpc } from "@/lib/trpc";
 import { formatAiError } from "@/lib/aiErrors";
 import {
+  flattenHistoryPages,
+  HistoryPagination,
+  nextHistoryPage,
+} from "@/lib/pagination";
+import { storageErrorMessage } from "@/lib/storageErrors";
+import {
   broadcastLogout,
   acknowledgeCheckoutReturn,
   readCheckoutReturn,
@@ -53,18 +59,50 @@ import { SKY_LIMITS } from "@shared/validation";
 import Auth from "./Auth";
 import ResearchDesk from "./ResearchDesk";
 import TeamsView, { hasTeamDrafts } from "./Teams";
-import BetaDialog from "@/components/BetaDialog";
+import BetaDialog, {
+  registerWorkspaceDirtyCheck,
+  hasWorkspaceDirtyWork,
+} from "@/components/BetaDialog";
 import ComposerWorkspace from "@/components/ComposerWorkspace";
-import FeedbackReviewPanel from "@/components/FeedbackReviewPanel";
+import FeedbackReviewPanel, {
+  SafetyControls,
+} from "@/components/FeedbackReviewPanel";
 import SchoolEducationPlan from "@/components/SchoolEducationPlan";
 
-function useDirtyNavigationGuard(check: () => boolean) {
+function useDirtyNavigationGuard(
+  check: () => boolean,
+  scope: "workspace" | "dialog" | "global" = "workspace"
+) {
   const token = useRef({});
   const latest = useRef(check);
   latest.current = check;
-  useEffect(
-    () => registerUnsavedWork(token.current, () => latest.current()),
-    [],
+  useEffect(() => {
+    const isDirty = () => latest.current();
+    const unregister = registerUnsavedWork(token.current, isDirty);
+    const unregisterWorkspace =
+      scope === "workspace"
+        ? registerWorkspaceDirtyCheck(token.current, isDirty)
+        : () => {};
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!isDirty()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      unregister();
+      unregisterWorkspace();
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, [scope]);
+  return () => latest.current();
+}
+function confirmDirtyExit(isDirty: () => boolean) {
+  return (
+    !isDirty() ||
+    window.confirm(
+      "Your latest edits are not saved. Leave without saving? Choose Cancel to keep your work here."
+    )
   );
 }
 
@@ -79,16 +117,12 @@ type View =
   | "shop"
   | "profile";
 type ProductId =
-  | "coin10"
-  | "coin30"
-  | "coin75"
-  | "wisp"
-  | "nebula"
-  | "supernova";
+  "coin10" | "coin30" | "coin75" | "wisp" | "nebula" | "supernova";
 type PlanId = "free" | "wisp" | "nebula" | "supernova";
 type FeedbackItem = {
   id: number;
   author: string;
+  authorId?: number;
   authorDecoration?: string | null;
   authorAccent?: string | null;
   authorBadges?: string[];
@@ -116,6 +150,8 @@ type FeedArticle = {
 type ArticleDetail = Omit<FeedArticle, "feedback"> & {
   feedbackTotal?: number;
   feedback: FeedbackItem[];
+  moderationHidden?: boolean;
+  moderationReason?: string | null;
 };
 type DraftSeed = {
   id?: number;
@@ -156,7 +192,7 @@ function formatDate(value: string | Date) {
 function initials(name?: string | null) {
   return (name || "SKY student")
     .split(" ")
-    .map((part) => part[0])
+    .map(part => part[0])
     .join("")
     .slice(0, 2)
     .toUpperCase();
@@ -201,7 +237,7 @@ function defaultAiCredits(tier?: PlanId | string | null) {
 function usePageItems<T extends { id: number }>(
   items: T[] | undefined,
   offset: number,
-  key: string,
+  key: string
 ) {
   const [stored, setStored] = useState<{
     key: string;
@@ -209,7 +245,7 @@ function usePageItems<T extends { id: number }>(
   }>({ key, pages: {} });
   useEffect(() => {
     if (!items) return;
-    setStored((current) => ({
+    setStored(current => ({
       key,
       pages: { ...(current.key === key ? current.pages : {}), [offset]: items },
     }));
@@ -222,9 +258,7 @@ function usePageItems<T extends { id: number }>(
   Object.keys(pages)
     .map(Number)
     .sort((a, b) => a - b)
-    .forEach((page) =>
-      pages[page].forEach((item) => unique.set(item.id, item)),
-    );
+    .forEach(page => pages[page].forEach(item => unique.set(item.id, item)));
   return Array.from(unique.values());
 }
 
@@ -338,7 +372,7 @@ function Topbar({
   helpTrigger?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const label =
-    navItems.find((item) => item.id === view)?.label || "Research feed";
+    navItems.find(item => item.id === view)?.label || "Research feed";
   const { theme, toggleTheme } = useTheme();
   return (
     <header className="sky-topbar">
@@ -413,14 +447,21 @@ function Modal({
   children,
   close,
   restoreFocus,
+  dismissDisabled = false,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   restoreFocus?: HTMLElement | null;
+  dismissDisabled?: boolean;
 }) {
   return (
-    <BetaDialog title={title} onClose={close} restoreFocus={restoreFocus}>
+    <BetaDialog
+      title={title}
+      onClose={close}
+      restoreFocus={restoreFocus}
+      dismissDisabled={dismissDisabled}
+    >
       {children}
     </BetaDialog>
   );
@@ -442,12 +483,25 @@ function FocusModal({
   const [focus, setFocus] = useState(currentFocus || "");
   const [manual, setManual] = useState(true);
   const validate = trpc.focus.validate.useMutation();
-  useDirtyNavigationGuard(() => focus !== (currentFocus || ""));
-  const submit = () =>
+  const inFlight = useRef(false);
+  const isDirty = useDirtyNavigationGuard(
+    () => focus !== (currentFocus || "") || !manual || inFlight.current,
+    "dialog"
+  );
+  const dismiss = () => {
+    if (inFlight.current || validate.isPending || !confirmDirtyExit(isDirty))
+      return;
+    close();
+  };
+  const submit = () => {
+    if (inFlight.current || validate.isPending || focus.trim().length < 2)
+      return;
+    inFlight.current = true;
     validate.mutate(
       { focus, mode: manual ? "manual" : "auto" },
       {
-        onSuccess: (result) => {
+        onSuccess: result => {
+          inFlight.current = false;
           if (!result.valid && !result.pending) {
             showToast(result.reason);
             return;
@@ -455,21 +509,26 @@ function FocusModal({
           showToast(
             result.pending
               ? "Focus saved. Human review is pending; you can continue your research."
-              : `Focus reviewed and saved: ${result.normalizedFocus}`,
+              : `Focus reviewed and saved: ${result.normalizedFocus}`
           );
           onSaved();
           close();
         },
-        onError: () =>
+        onError: error => {
+          inFlight.current = false;
           showToast(
-            "Focus could not be saved. Your text is still here; retry.",
-          ),
-      },
+            storageErrorMessage(error) ??
+              "Focus could not be saved. Your text is still here; retry."
+          );
+        },
+      }
     );
+  };
   return (
     <Modal
       title="Name the field you keep returning to."
-      close={close}
+      close={dismiss}
+      dismissDisabled={validate.isPending}
       restoreFocus={restoreFocus}
     >
       <p>
@@ -485,14 +544,16 @@ function FocusModal({
         className="sky-input"
         value={focus}
         maxLength={160}
-        onChange={(event) => setFocus(event.target.value)}
+        disabled={validate.isPending}
+        onChange={event => setFocus(event.target.value)}
         placeholder="e.g. low-cost robotics for classrooms"
       />
       <label className="sky-toggle">
         <input
           type="checkbox"
           checked={manual}
-          onChange={(event) => setManual(event.target.checked)}
+          disabled={validate.isPending}
+          onChange={event => setManual(event.target.checked)}
         />{" "}
         Use human review, without AI processing
       </label>
@@ -501,7 +562,11 @@ function FocusModal({
         extra coins.
       </p>
       <div className="sky-modal-actions">
-        <button className="sky-quiet-btn" onClick={close}>
+        <button
+          className="sky-quiet-btn"
+          disabled={validate.isPending}
+          onClick={dismiss}
+        >
           Later
         </button>
         <button
@@ -570,25 +635,25 @@ function FeedView({
   const focusTags = Array.from(
     new Set([
       ...(focus === null ? [] : [focus]),
-      ...articles.map((article) => article.focus),
-    ]),
+      ...articles.map(article => article.focus),
+    ])
   ).slice(0, 7);
   const filtered = useMemo(() => {
     // Controlled discovery uses the authorized server-wide filter and order.
     if (discovery) return articles;
     const results = articles.filter(
-      (article) =>
+      article =>
         (focus === null || article.focus === focus) &&
         `${article.title} ${article.excerpt} ${article.author} ${article.focus} ${article.tags.join(" ")}`
           .toLowerCase()
-          .includes(query.toLowerCase()),
+          .includes(query.toLowerCase())
     );
     return [...results].sort((a, b) =>
       sort === "discussed"
         ? b.feedback - a.feedback
         : sort === "newest"
           ? new Date(b.time).getTime() - new Date(a.time).getTime()
-          : new Date(b.time).getTime() - new Date(a.time).getTime(),
+          : new Date(b.time).getTime() - new Date(a.time).getTime()
     );
   }, [articles, focus, query, sort, discovery]);
   return (
@@ -608,7 +673,7 @@ function FeedView({
             <input
               aria-label="Search research"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={event => setQuery(event.target.value)}
               placeholder="Search by idea, focus, or author"
             />
           </div>
@@ -643,7 +708,7 @@ function FeedView({
               >
                 All work
               </button>
-              {focusTags.map((tag) => (
+              {focusTags.map(tag => (
                 <button
                   aria-pressed={focus === tag}
                   className={`sky-chip ${focus === tag ? "active" : ""}`}
@@ -658,14 +723,14 @@ function FeedView({
               className="sky-select"
               aria-label="Sort research"
               value={sort}
-              onChange={(event) => setSort(event.target.value)}
+              onChange={event => setSort(event.target.value)}
             >
               <option value="newest">Newest first</option>
               <option value="discussed">Most discussed</option>
             </select>
           </div>
           <div className="sky-article-list">
-            {filtered.map((article) => (
+            {filtered.map(article => (
               <div
                 key={article.id}
                 role="button"
@@ -673,7 +738,7 @@ function FeedView({
                 aria-label={`Read ${article.title}`}
                 className="sky-card sky-article"
                 onClick={() => openArticle(article)}
-                onKeyDown={(event) => {
+                onKeyDown={event => {
                   if (
                     (event.key === "Enter" || event.key === " ") &&
                     !event.repeat &&
@@ -702,9 +767,9 @@ function FeedView({
                   <strong>{article.author}</strong>
                   {decorationMark(
                     article.authorDecoration,
-                    article.authorAccent,
+                    article.authorAccent
                   )}
-                  {article.authorBadges?.map((badge) => (
+                  {article.authorBadges?.map(badge => (
                     <span className="sky-achievement" key={badge}>
                       {badge === "Heart" ? "♥" : badge}
                     </span>
@@ -719,7 +784,7 @@ function FeedView({
                     />{" "}
                     {article.feedback} feedback
                   </span>
-                  {article.tags.map((tag) => (
+                  {article.tags.map(tag => (
                     <Badge key={tag}>{tag}</Badge>
                   ))}
                   <span style={{ marginLeft: "auto", color: "#77868a" }}>
@@ -789,7 +854,7 @@ function FeedView({
               <div className="sky-stat">
                 <strong>
                   {
-                    articles.filter((article) => article.authorId === user?.id)
+                    articles.filter(article => article.authorId === user?.id)
                       .length
                   }
                 </strong>
@@ -826,17 +891,31 @@ function ConciergeView({
   user: any;
   setView: (view: View) => void;
 }) {
-  const history = trpc.concierge.history.useQuery();
+  const history = trpc.concierge.historyPage.useInfiniteQuery(
+    { limit: 30 },
+    { getNextPageParam: nextHistoryPage, retry: false }
+  );
   const utils = trpc.useUtils();
   const send = trpc.concierge.send.useMutation();
   const [input, setInput] = useState("");
   const inputRevision = useRef(0);
   const inFlight = useRef(false);
   const [sendError, setSendError] = useState("");
+  const [acceptedNeedsRead, setAcceptedNeedsRead] = useState(false);
+  useDirtyNavigationGuard(() => Boolean(input) || inFlight.current);
+  const readHistory = async () => {
+    try {
+      const result = await history.refetch();
+      if (!result.isError && !result.error && result.data)
+        setAcceptedNeedsRead(false);
+    } catch {
+      // An accepted send remains accepted. Recovery is a read, never a dispatch.
+    }
+  };
   const [creditsLeft, setCreditsLeft] = useState<number>(
-    user?.aiCredits ?? defaultAiCredits(user?.planTier),
+    user?.aiCredits ?? defaultAiCredits(user?.planTier)
   );
-  const messages = history.data || [];
+  const messages = flattenHistoryPages(history.data).slice().reverse();
   useEffect(() => {
     setCreditsLeft(user?.aiCredits ?? defaultAiCredits(user?.planTier));
   }, [user?.aiCredits, user?.planTier]);
@@ -845,10 +924,17 @@ function ConciergeView({
     if (
       inFlight.current ||
       send.isPending ||
+      acceptedNeedsRead ||
       !user?.aiProcessingConsent ||
       !prompt.trim()
     )
       return;
+    if (prompt.length > SKY_LIMITS.conciergePrompt) {
+      setSendError(
+        `Keep your prompt to ${SKY_LIMITS.conciergePrompt} characters or fewer.`
+      );
+      return;
+    }
     if (!eligible) {
       showToast(formatAiError("AI_CREDITS_EXHAUSTED:next monthly reset"));
       return;
@@ -860,22 +946,25 @@ function ConciergeView({
     send.mutate(
       { prompt },
       {
-        onSuccess: (result) => {
+        onSuccess: result => {
           inFlight.current = false;
           if (fromInput && inputRevision.current === submittedRevision)
-            setInput((current) => (current === submittedInput ? "" : current));
+            setInput(current => (current === submittedInput ? "" : current));
           setCreditsLeft(result.creditsRemaining);
-          utils.concierge.history.invalidate();
+          setAcceptedNeedsRead(true);
+          void readHistory();
           utils.profile.me.invalidate();
         },
-        onError: (error) => {
+        onError: error => {
           inFlight.current = false;
           if (error.message.includes("AI_CREDITS_EXHAUSTED")) setCreditsLeft(0);
-          setSendError(formatAiError(error.message));
+          setSendError(
+            storageErrorMessage(error) ?? formatAiError(error.message)
+          );
           void utils.profile.me.invalidate();
-          showToast(formatAiError(error.message));
+          showToast(storageErrorMessage(error) ?? formatAiError(error.message));
         },
-      },
+      }
     );
   };
   return (
@@ -920,14 +1009,53 @@ function ConciergeView({
               </span>
             </div>
           </div>
+          {history.isError && (
+            <p role="alert">
+              Conversation history could not be loaded.{" "}
+              {messages.length
+                ? "Showing the last authorized loaded messages. "
+                : ""}
+              <button
+                className="sky-quiet-btn"
+                disabled={history.isFetching}
+                onClick={() => void readHistory()}
+              >
+                Retry history
+              </button>
+            </p>
+          )}
+          {history.isLoading && <p role="status">Loading conversation…</p>}
+          {acceptedNeedsRead && (
+            <p role="status" aria-live="polite">
+              Your turn was accepted. Refresh history to see its saved response;
+              do not send the prompt again to recover it.{" "}
+              <button
+                className="sky-quiet-btn"
+                disabled={history.isFetching}
+                onClick={() => void readHistory()}
+              >
+                Retry saved history
+              </button>
+            </p>
+          )}
+          <HistoryPagination
+            count={messages.length}
+            noun="messages"
+            hasNextPage={history.hasNextPage}
+            isFetching={history.isFetching}
+            loadMore={() => history.fetchNextPage()}
+          />
           <div className="sky-ai-thread">
-            {!messages.length && (
-              <div className="sky-ai-message ai">
-                <strong>Concierge</strong>Bring a half-formed idea, an awkward
-                paragraph, or a result you are unsure how to interpret.
-              </div>
-            )}
-            {messages.map((message) => (
+            {!messages.length &&
+              !history.isLoading &&
+              !history.isError &&
+              history.data && (
+                <div className="sky-ai-message ai">
+                  <strong>Concierge</strong>Bring a half-formed idea, an awkward
+                  paragraph, or a result you are unsure how to interpret.
+                </div>
+              )}
+            {messages.map(message => (
               <div
                 key={message.id}
                 className={`sky-ai-message ${message.role === "assistant" ? "ai" : "user"}`}
@@ -945,11 +1073,13 @@ function ConciergeView({
               aria-label="Ask the Concierge"
               className="sky-input"
               value={input}
-              onChange={(event) => {
+              maxLength={SKY_LIMITS.conciergePrompt}
+              aria-describedby="concierge-prompt-limit"
+              onChange={event => {
                 inputRevision.current++;
                 setInput(event.target.value);
               }}
-              onKeyDown={(event) => {
+              onKeyDown={event => {
                 if (
                   event.key === "Enter" &&
                   !event.nativeEvent?.isComposing &&
@@ -966,6 +1096,7 @@ function ConciergeView({
               onClick={() => ask()}
               disabled={
                 send.isPending ||
+                acceptedNeedsRead ||
                 !user?.aiProcessingConsent ||
                 !eligible ||
                 !input.trim()
@@ -975,6 +1106,10 @@ function ConciergeView({
               {send.isPending ? "Thinking…" : <Send size={15} />}
             </button>
           </div>
+          <small id="concierge-prompt-limit" className="sky-field-note">
+            {input.length}/{SKY_LIMITS.conciergePrompt} characters maximum. Keep
+            each prompt to one research question.
+          </small>
         </section>
         <aside className="sky-card pad">
           <div className="sky-eyebrow">Shortcuts</div>
@@ -985,12 +1120,15 @@ function ConciergeView({
             <button
               className="sky-prompt-button"
               disabled={
-                send.isPending || !user?.aiProcessingConsent || !eligible
+                send.isPending ||
+                acceptedNeedsRead ||
+                !user?.aiProcessingConsent ||
+                !eligible
               }
               onClick={() =>
                 ask(
                   "Ask me clarifying questions about my own research question. Do not invent a topic for me.",
-                  false,
+                  false
                 )
               }
             >
@@ -999,12 +1137,15 @@ function ConciergeView({
             <button
               className="sky-prompt-button"
               disabled={
-                send.isPending || !user?.aiProcessingConsent || !eligible
+                send.isPending ||
+                acceptedNeedsRead ||
+                !user?.aiProcessingConsent ||
+                !eligible
               }
               onClick={() =>
                 ask(
                   "Give me feedback on the weak point in my current method.",
-                  false,
+                  false
                 )
               }
             >
@@ -1013,12 +1154,15 @@ function ConciergeView({
             <button
               className="sky-prompt-button"
               disabled={
-                send.isPending || !user?.aiProcessingConsent || !eligible
+                send.isPending ||
+                acceptedNeedsRead ||
+                !user?.aiProcessingConsent ||
+                !eligible
               }
               onClick={() =>
                 ask(
                   "Explain how I can check whether feedback is specific, respectful and actionable. Do not write the comment for me.",
-                  false,
+                  false
                 )
               }
             >
@@ -1053,20 +1197,17 @@ function ArticleView({
   const query = trpc.articles.byId.useQuery({ id: articleId });
   const submit = trpc.feedback.submit.useMutation();
   const partnership = trpc.partnerships.request.useMutation();
-  const report = trpc.moderation.report.useMutation();
-  const block = trpc.moderation.block.useMutation();
   const exportArticle = trpc.articles.exportMarkdown.useQuery(
     { id: articleId },
-    { enabled: false },
+    { enabled: false }
   );
   const utils = trpc.useUtils();
   const [comment, setComment] = useState("");
   const commentRevision = useRef(0);
   const submitInFlight = useRef(false);
+  useDirtyNavigationGuard(() => Boolean(comment) || submitInFlight.current);
   const exportInFlight = useRef(false);
   const actionInFlight = useRef({
-    report: false,
-    block: false,
     partnership: false,
   });
   const [actionError, setActionError] = useState("");
@@ -1081,7 +1222,7 @@ function ArticleView({
   const feedbackItems = usePageItems<FeedbackItem>(
     feedbackPage.data?.items,
     feedbackOffset,
-    `${articleId}:${feedbackGeneration}`,
+    `${articleId}:${feedbackGeneration}`
   );
   const feedbackTotal = useRef<number | null>(null);
   if (feedbackPage.data) feedbackTotal.current = feedbackPage.data.total;
@@ -1121,7 +1262,7 @@ function ArticleView({
       return;
     if (comment.trim().length < 20) {
       showToast(
-        "Write at least 20 characters so the author has something specific to use.",
+        "Write at least 20 characters so the author has something specific to use."
       );
       return;
     }
@@ -1132,37 +1273,39 @@ function ArticleView({
     submit.mutate(
       { articleId, body: submittedBody },
       {
-        onSuccess: (result) => {
+        onSuccess: result => {
           submitInFlight.current = false;
           if (commentRevision.current === revision)
-            setComment((current) => (current === submittedBody ? "" : current));
+            setComment(current => (current === submittedBody ? "" : current));
           utils.articles.byId.invalidate({ id: articleId });
           utils.profile.me.invalidate();
-          utils.feedback.mine.invalidate();
+          void utils.feedback.minePage.invalidate();
           void utils.articles.list.invalidate();
           void utils.articles.listPage.invalidate();
           if (result.status === "approved") onCommunityChanged?.();
           setFeedbackOffset(0);
-          setFeedbackGeneration((value) => value + 1);
+          setFeedbackGeneration(value => value + 1);
           void utils.articles.feedbackPage.invalidate({ articleId });
           showToast(
             result.status === "approved"
               ? "Feedback approved · +3 coins awarded once"
               : result.status === "pending"
                 ? "Feedback saved for human review. No coins yet; track the decision in Profile."
-                : `Feedback not approved: ${result.reason}`,
+                : `Feedback not approved: ${result.reason}`
           );
         },
-        onError: () => {
+        onError: error => {
           submitInFlight.current = false;
           setActionError(
-            "Feedback could not be saved. Your text is still here; retry.",
+            storageErrorMessage(error) ??
+              "Feedback could not be saved. Your text is still here; retry."
           );
           showToast(
-            "Feedback could not be saved. Your text is still here; retry.",
+            storageErrorMessage(error) ??
+              "Feedback could not be saved. Your text is still here; retry."
           );
         },
-      },
+      }
     );
   };
   const downloadMarkdown = async () => {
@@ -1186,7 +1329,7 @@ function ArticleView({
       }
     } catch {
       setActionError(
-        "Markdown export could not be refreshed. No cached file was downloaded; retry.",
+        "Markdown export could not be refreshed. No cached file was downloaded; retry."
       );
       showToast("Markdown export failed. Retry when connected.");
     } finally {
@@ -1211,17 +1354,19 @@ function ArticleView({
           actionInFlight.current.partnership = false;
           showToast(`Partnership request sent to ${article.author}.`);
         },
-        onError: (error) => {
+        onError: error => {
           actionInFlight.current.partnership = false;
-          const message = error.message.includes("LIMIT")
-            ? "You have reached your partnership limit for this plan."
-            : error.message.includes("EXISTS")
-              ? "A partnership is already active or pending."
-              : "Partnership request could not be sent. Retry when connected.";
+          const message =
+            storageErrorMessage(error) ??
+            (error.message.includes("LIMIT")
+              ? "You have reached your partnership limit for this plan."
+              : error.message.includes("EXISTS")
+                ? "A partnership is already active or pending."
+                : "Partnership request could not be sent. Retry when connected.");
           setActionError(message);
           showToast(message);
         },
-      },
+      }
     );
   };
   return (
@@ -1257,85 +1402,16 @@ function ArticleView({
               {exporting ? "Exporting…" : "Export Markdown"}
             </button>
           )}
-          <button
-            className="sky-quiet-btn"
-            disabled={report.isPending}
-            onClick={() => {
-              if (actionInFlight.current.report || report.isPending) return;
-              actionInFlight.current.report = true;
-              setActionError("");
-              report.mutate(
-                {
-                  targetType: "article",
-                  targetId: articleId,
-                  reason: "community report",
-                },
-                {
-                  onSuccess: () => {
-                    actionInFlight.current.report = false;
-                    showToast("Report received by the moderation team.");
-                  },
-                  onError: () => {
-                    actionInFlight.current.report = false;
-                    setActionError(
-                      "Report could not be saved. Retry when connected.",
-                    );
-                    showToast(
-                      "Report could not be saved. Retry when connected.",
-                    );
-                  },
-                },
-              );
-            }}
-          >
-            {report.isPending ? "Reporting…" : "Report"}
-          </button>
-          {article.authorId && article.authorId !== self.data?.id && (
-            <button
-              className="sky-quiet-btn"
-              disabled={block.isPending}
-              onClick={() => {
-                if (actionInFlight.current.block || block.isPending) return;
-                actionInFlight.current.block = true;
-                setActionError("");
-                block.mutate(
-                  { userId: article.authorId! },
-                  {
-                    onSuccess: () => {
-                      actionInFlight.current.block = false;
-                      utils.articles.list.setData?.(undefined, (current) =>
-                        current?.filter(
-                          (item) => item.authorId !== article.authorId,
-                        ),
-                      );
-                      void utils.articles.list.invalidate();
-                      void utils.articles.listPage.invalidate();
-                      void utils.articles.byId.invalidate();
-                      void utils.articles.feedbackPage.invalidate();
-                      void utils.partnerships.invalidate();
-                      void utils.teams.invalidate();
-                      onBlocked?.(article.authorId!);
-                      showToast(
-                        "Author blocked. New contact and team access are restricted in both directions.",
-                      );
-                      back();
-                    },
-                    onError: () => {
-                      actionInFlight.current.block = false;
-                      setActionError(
-                        "Blocking was not confirmed. Retry when connected.",
-                      );
-                      showToast(
-                        "Blocking was not confirmed. Retry when connected.",
-                      );
-                    },
-                  },
-                );
-              }}
-            >
-              {block.isPending ? "Blocking…" : "Block author"}
-            </button>
-          )}
+          <SafetyControls
+            targetType="article"
+            targetId={articleId}
+            label="article"
+            reference={`Article ${articleId}`}
+            userId={article.authorId}
+            selfId={self.data?.id}
+            showToast={showToast}
+            onBlocked={onBlocked}
+          />
         </div>
         <button className="sky-back" onClick={back}>
           <ArrowLeft size={13} /> Back
@@ -1351,7 +1427,7 @@ function ArticleView({
           </div>
           <strong>{article.author}</strong>
           {decorationMark(article.authorDecoration, article.authorAccent)}
-          {article.authorBadges?.map((badge) => (
+          {article.authorBadges?.map(badge => (
             <span className="sky-achievement" key={badge}>
               {badge === "Heart" ? "♥" : badge}
             </span>
@@ -1362,6 +1438,27 @@ function ArticleView({
       </div>
       <div className="sky-detail-body">
         <article className="sky-card sky-prose">
+          {self.data?.id === article.authorId && article.moderationHidden && (
+            <section role="status" className="sky-consent-banner">
+              <div>
+                <strong>
+                  Your article is hidden from community discovery.
+                </strong>
+                <p>
+                  {article.moderationReason ||
+                    "A review reason is not available yet."}
+                </p>
+                <p>
+                  For questions about this decision, contact ordinary support at{" "}
+                  <a href="mailto:colinbearrr@icloud.com">
+                    colinbearrr@icloud.com
+                  </a>
+                  . Include article {articleId}; response timing is not
+                  confirmed.
+                </p>
+              </div>
+            </section>
+          )}
           <p>
             <strong>Abstract.</strong> {article.excerpt}
           </p>
@@ -1389,7 +1486,7 @@ function ArticleView({
                 style={{ minHeight: 100 }}
                 value={comment}
                 maxLength={4000}
-                onChange={(event) => {
+                onChange={event => {
                   commentRevision.current++;
                   setComment(event.target.value);
                 }}
@@ -1445,7 +1542,7 @@ function ArticleView({
               </p>
             )}
             <div className="sky-feedback-list">
-              {feedbackItems.map((item) => (
+              {feedbackItems.map(item => (
                 <div key={item.id} className="sky-feedback approved">
                   <div className="sky-feedback-top">
                     <strong>{item.author}</strong>
@@ -1460,7 +1557,15 @@ function ArticleView({
                     </span>
                   </div>
                   <p>{item.body}</p>
-                  <small className="sky-muted">{item.aiReason}</small>
+                  <SafetyControls
+                    targetType="feedback"
+                    targetId={item.id}
+                    label="feedback"
+                    reference={`Article ${articleId}; feedback ${item.id}`}
+                    userId={item.authorId}
+                    selfId={self.data?.id}
+                    showToast={showToast}
+                  />
                 </div>
               ))}
             </div>
@@ -1524,7 +1629,11 @@ function LibraryView({
   openDraft: (draft: DraftSeed) => void;
   openArticle: (id: number) => void;
 }) {
-  const drafts = trpc.articles.drafts.useQuery();
+  const drafts = trpc.articles.draftsPage.useInfiniteQuery(
+    { limit: 30 },
+    { getNextPageParam: nextHistoryPage, retry: false }
+  );
+  const draftItems = flattenHistoryPages(drafts.data);
   const [publishedOffset, setPublishedOffset] = useState(0);
   const mine = trpc.articles.publishedPage.useQuery({
     limit: 30,
@@ -1557,7 +1666,7 @@ function LibraryView({
           <div className="sky-card pad">
             <div className="sky-card-header">
               <h3 className="sky-card-title">Drafts</h3>
-              <Badge>{drafts.data ? drafts.data.length : "…"}</Badge>
+              <Badge>{drafts.data ? `${draftItems.length} loaded` : "…"}</Badge>
             </div>
             {drafts.isLoading && <p role="status">Loading drafts…</p>}
             {drafts.isError && (
@@ -1571,9 +1680,9 @@ function LibraryView({
                 </button>
               </p>
             )}
-            {drafts.data?.length ? (
+            {draftItems.length ? (
               <div className="sky-article-list">
-                {drafts.data.map((draft) => (
+                {draftItems.map(draft => (
                   <button
                     className="sky-article sky-library-item"
                     key={draft.id}
@@ -1595,6 +1704,13 @@ function LibraryView({
                 No drafts yet. Give the first rough idea a place to land.
               </div>
             ) : null}
+            <HistoryPagination
+              count={draftItems.length}
+              noun="drafts"
+              hasNextPage={drafts.hasNextPage}
+              isFetching={drafts.isFetching}
+              loadMore={() => drafts.fetchNextPage()}
+            />
           </div>
           <div className="sky-card pad" style={{ marginTop: 15 }}>
             <div className="sky-card-header">
@@ -1622,7 +1738,7 @@ function LibraryView({
               !mine.isError &&
               mine.data &&
               !published.length && <p>No publications yet.</p>}
-            {published.map((item) => (
+            {published.map(item => (
               <button
                 className="sky-article sky-library-item"
                 key={item.id}
@@ -1735,7 +1851,7 @@ function PlansView({
         </div>
       </div>
       <div className="sky-plan-grid sky-plan-grid-three">
-        {plans.map((plan) => (
+        {plans.map(plan => (
           <section
             key={plan.id}
             className={`sky-card sky-plan ${plan.accent === "supernova" ? "featured supernova-plan" : plan.accent === "gold" ? "featured nebula-plan" : ""}`}
@@ -1753,7 +1869,7 @@ function PlansView({
               <span>{plan.ai}</span>
             </div>
             <ul className="sky-benefits">
-              {plan.benefits.map((benefit) => (
+              {plan.benefits.map(benefit => (
                 <li key={benefit}>
                   <Check size={13} /> {benefit}
                 </li>
@@ -1784,8 +1900,8 @@ function PlansView({
             </button>
             <small className="sky-renewal-note">
               Monthly recurring subscription. Renews automatically until
-              cancelled; cancel in Stripe’s billing portal and access continues
-              through the current paid period.
+              cancelled. Manage cancellation in Stripe’s billing portal; the
+              portal shows when cancellation and access changes take effect.
             </small>
           </section>
         ))}
@@ -1824,7 +1940,11 @@ function ShopView({
   showToast: (text: string) => void;
   checkoutPending?: boolean;
 }) {
-  const purchases = trpc.profile.purchases.useQuery();
+  const purchases = trpc.profile.purchasesPage.useInfiniteQuery(
+    { limit: 30 },
+    { getNextPageParam: nextHistoryPage, retry: false }
+  );
+  const purchaseItems = flattenHistoryPages(purchases.data);
   const donation = trpc.payments.donation.useMutation();
   const donationInFlight = useRef(false);
   const [amount, setAmount] = useState("5");
@@ -1885,13 +2005,13 @@ function ShopView({
     donation.mutate(
       { amountCents: cents, origin: window.location.origin, attemptId },
       {
-        onSuccess: (result) => {
+        onSuccess: result => {
           donationInFlight.current = false;
           rememberCheckoutSession(
             "donation",
             { userId: ownerId, amountCents: cents },
             attemptId,
-            result.sessionId,
+            result.sessionId
           );
           if (
             !getClientAuthorization().blocked &&
@@ -1899,16 +2019,18 @@ function ShopView({
           )
             window.location.assign(result.url);
         },
-        onError: () => {
+        onError: error => {
           donationInFlight.current = false;
           setDonationError(
-            "Donation checkout was not confirmed. Your amount and retry identity are retained; retry when connected.",
+            storageErrorMessage(error) ??
+              "Donation checkout was not confirmed. Your amount and retry identity are retained; retry when connected."
           );
           showToast(
-            "Donation checkout unavailable. Retry the same amount when connected.",
+            storageErrorMessage(error) ??
+              "Donation checkout unavailable. Retry the same amount when connected."
           );
         },
-      },
+      }
     );
   };
   return (
@@ -1927,7 +2049,7 @@ function ShopView({
         </Badge>
       </div>
       <div className="sky-shop-grid">
-        {packs.map((pack) => (
+        {packs.map(pack => (
           <section key={pack.id} className="sky-card sky-shop-item">
             <div className="sky-coin-pack">
               <div>
@@ -1971,7 +2093,7 @@ function ShopView({
               step="0.01"
               disabled={donation.isPending}
               value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              onChange={event => setAmount(event.target.value)}
             />
           </div>
           {donationError && <p role="alert">{donationError}</p>}
@@ -1991,7 +2113,9 @@ function ShopView({
       <div className="sky-card pad" style={{ marginTop: 15 }}>
         <div className="sky-card-header">
           <h3 className="sky-card-title">Purchase history</h3>
-          <Badge>{purchases.data ? purchases.data.length : "…"}</Badge>
+          <Badge>
+            {purchases.data ? `${purchaseItems.length} loaded` : "…"}
+          </Badge>
         </div>
         {purchases.isLoading && <p role="status">Loading purchase history…</p>}
         {purchases.isError && (
@@ -2006,9 +2130,9 @@ function ShopView({
             </button>
           </p>
         )}
-        {purchases.data?.length ? (
+        {purchaseItems.length ? (
           <div className="sky-activity">
-            {purchases.data.map((item) => (
+            {purchaseItems.map(item => (
               <div className="sky-activity-row" key={item.id}>
                 <span className="sky-activity-icon">
                   {item.kind === "donation" ? (
@@ -2048,6 +2172,13 @@ function ShopView({
         ) : !purchases.isLoading && !purchases.isError && purchases.data ? (
           <div className="sky-empty">No purchases yet.</div>
         ) : null}
+        <HistoryPagination
+          count={purchaseItems.length}
+          noun="purchases"
+          hasNextPage={purchases.hasNextPage}
+          isFetching={purchases.isFetching}
+          loadMore={() => purchases.fetchNextPage()}
+        />
       </div>
     </>
   );
@@ -2070,25 +2201,26 @@ function ProfileView({
     enabled: false,
   });
   const revokeSessions = trpc.profile.revokeSessions.useMutation();
-  const deleteAccount = trpc.profile.delete.useMutation();
+  const deleteAccount = trpc.profile.delete.useMutation({ retry: false });
   const logout = trpc.auth.logout.useMutation();
   const [name, setName] = useState(user?.name || "");
   const [bio, setBio] = useState(user?.profileBio || "");
   const [notifications, setNotifications] = useState(
-    user?.notificationsEnabled ?? true,
+    user?.notificationsEnabled ?? true
   );
   const [aiConsent, setAiConsent] = useState(
-    user?.aiProcessingConsent ?? false,
+    user?.aiProcessingConsent ?? false
   );
   const [metricsConsent, setMetricsConsent] = useState(
-    user?.betaMetricsConsent ?? false,
+    user?.betaMetricsConsent ?? false
   );
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
   const [profileDecoration, setProfileDecoration] = useState(
-    user?.profileDecoration || "cloud",
+    user?.profileDecoration || "cloud"
   );
   const [profileAccent, setProfileAccent] = useState(
-    user?.profileAccent || "sky",
+    user?.profileAccent || "sky"
   );
   const dirtyFields = useRef<Set<string>>(new Set());
   const fieldVersions = useRef<Record<string, number>>({});
@@ -2102,10 +2234,16 @@ function ProfileView({
   });
   const [profileError, setProfileError] = useState("");
   const [exporting, setExporting] = useState(false);
+  const accountClosed = useRef(false);
   useDirtyNavigationGuard(
-    () => dirtyFields.current.size > 0 || Boolean(deleteConfirmation),
+    () =>
+      !accountClosed.current &&
+      (dirtyFields.current.size > 0 ||
+        Boolean(deleteConfirmation || currentPassword) ||
+        pendingActions.current.delete)
   );
   const edit = (key: string, setter: (value: any) => void, value: any) => {
+    if (pendingActions.current.delete || deleteAccount.isPending) return;
     dirtyFields.current.add(key);
     fieldVersions.current[key] = (fieldVersions.current[key] || 0) + 1;
     setter(value);
@@ -2119,22 +2257,22 @@ function ProfileView({
     sync(
       "notificationsEnabled",
       setNotifications,
-      user?.notificationsEnabled ?? true,
+      user?.notificationsEnabled ?? true
     );
     sync(
       "aiProcessingConsent",
       setAiConsent,
-      user?.aiProcessingConsent ?? false,
+      user?.aiProcessingConsent ?? false
     );
     sync(
       "betaMetricsConsent",
       setMetricsConsent,
-      user?.betaMetricsConsent ?? false,
+      user?.betaMetricsConsent ?? false
     );
     sync(
       "profileDecoration",
       setProfileDecoration,
-      user?.profileDecoration || "cloud",
+      user?.profileDecoration || "cloud"
     );
     sync("profileAccent", setProfileAccent, user?.profileAccent || "sky");
   }, [
@@ -2147,7 +2285,13 @@ function ProfileView({
     user?.profileAccent,
   ]);
   const save = () => {
-    if (pendingActions.current.save || update.isPending) return;
+    if (
+      pendingActions.current.save ||
+      update.isPending ||
+      deleteAccount.isPending ||
+      pendingActions.current.delete
+    )
+      return;
     if (dirtyFields.current.has("name") && !name.trim()) {
       showToast("Add a display name before saving.");
       return;
@@ -2164,8 +2308,8 @@ function ProfileView({
     };
     const submitted = Object.fromEntries(
       [...dirtyFields.current]
-        .filter((key) => key in values)
-        .map((key) => [key, values[key]]),
+        .filter(key => key in values)
+        .map(key => [key, values[key]])
     );
     if (!Object.keys(submitted).length) {
       showToast("No profile changes to save.");
@@ -2177,7 +2321,7 @@ function ProfileView({
     update.mutate(submitted, {
       onSuccess: () => {
         pendingActions.current.save = false;
-        Object.keys(submitted).forEach((key) => {
+        Object.keys(submitted).forEach(key => {
           if (fieldVersions.current[key] === versions[key])
             dirtyFields.current.delete(key);
         });
@@ -2187,7 +2331,7 @@ function ProfileView({
       onError: () => {
         pendingActions.current.save = false;
         setProfileError(
-          "Profile could not be saved. Your changes are retained; retry.",
+          "Profile could not be saved. Your changes are retained; retry."
         );
         showToast("Profile could not be saved. Retry when connected.");
       },
@@ -2216,7 +2360,7 @@ function ProfileView({
       }
     } catch {
       setProfileError(
-        "Data export could not be refreshed. No cached backup was downloaded. Retry before closing your account.",
+        "Data export could not be refreshed. No cached backup was downloaded. Retry before closing your account."
       );
       showToast("Data export failed. Retry when connected.");
     } finally {
@@ -2225,14 +2369,20 @@ function ProfileView({
     }
   };
   const openPortal = () => {
-    if (portal.isPending || pendingActions.current.portal) return;
+    if (
+      portal.isPending ||
+      pendingActions.current.portal ||
+      deleteAccount.isPending
+    )
+      return;
+    if (!confirmDirtyExit(hasWorkspaceDirtyWork)) return;
     pendingActions.current.portal = true;
     setProfileError("");
     const ownerId = user?.id;
     portal.mutate(
       { origin: window.location.origin },
       {
-        onSuccess: (result) => {
+        onSuccess: result => {
           pendingActions.current.portal = false;
           if (
             !getClientAuthorization().blocked &&
@@ -2245,7 +2395,7 @@ function ProfileView({
           setProfileError("Billing portal unavailable. Retry when connected.");
           showToast("Billing portal unavailable. Retry when connected.");
         },
-      },
+      }
     );
   };
   return (
@@ -2261,22 +2411,33 @@ function ProfileView({
           <h1 className="sky-view-title">A profile that shows the work.</h1>
         </div>
         <div className="sky-heading-actions">
-          <button className="sky-quiet-btn" onClick={openFocus}>
+          <button
+            className="sky-quiet-btn"
+            disabled={deleteAccount.isPending}
+            onClick={openFocus}
+          >
             Edit custom focus
           </button>
           <button
             className="sky-quiet-btn"
-            disabled={exporting || exportProfile.isFetching}
+            disabled={
+              exporting || exportProfile.isFetching || deleteAccount.isPending
+            }
             onClick={downloadProfile}
           >
             {exporting ? "Exporting…" : "Export my data"}
           </button>
           <button
             className="sky-quiet-btn"
-            disabled={revokeSessions.isPending}
+            disabled={revokeSessions.isPending || deleteAccount.isPending}
             onClick={() => {
-              if (revokeSessions.isPending || pendingActions.current.revoke)
+              if (
+                revokeSessions.isPending ||
+                pendingActions.current.revoke ||
+                deleteAccount.isPending
+              )
                 return;
+              if (!confirmDirtyExit(hasWorkspaceDirtyWork)) return;
               pendingActions.current.revoke = true;
               setProfileError("");
               revokeSessions.mutate(undefined, {
@@ -2287,7 +2448,7 @@ function ProfileView({
                 onError: () => {
                   pendingActions.current.revoke = false;
                   setProfileError(
-                    "Session sign-out was not confirmed. Retry; you are still signed in here.",
+                    "Session sign-out was not confirmed. Retry; you are still signed in here."
                   );
                   showToast("Session sign-out failed. Retry when connected.");
                 },
@@ -2302,7 +2463,7 @@ function ProfileView({
             <button
               className="sky-quiet-btn"
               onClick={openPortal}
-              disabled={portal.isPending}
+              disabled={portal.isPending || deleteAccount.isPending}
             >
               {portal.isPending
                 ? "Opening billing…"
@@ -2311,9 +2472,15 @@ function ProfileView({
           )}
           <button
             className="sky-quiet-btn"
-            disabled={logout.isPending}
+            disabled={logout.isPending || deleteAccount.isPending}
             onClick={() => {
-              if (logout.isPending || pendingActions.current.logout) return;
+              if (
+                logout.isPending ||
+                pendingActions.current.logout ||
+                deleteAccount.isPending
+              )
+                return;
+              if (!confirmDirtyExit(hasWorkspaceDirtyWork)) return;
               pendingActions.current.logout = true;
               setProfileError("");
               logout.mutate(undefined, {
@@ -2324,7 +2491,7 @@ function ProfileView({
                 onError: () => {
                   pendingActions.current.logout = false;
                   setProfileError(
-                    "Logout was not confirmed. Retry when connected.",
+                    "Logout was not confirmed. Retry when connected."
                   );
                   showToast("Logout was not confirmed. Retry when connected.");
                 },
@@ -2345,7 +2512,7 @@ function ProfileView({
                 user?.planTier === "supernova" &&
                 decorationMark(
                   user?.profileDecoration,
-                  user?.profileAccent,
+                  user?.profileAccent
                 )}{" "}
               {planBadge(user?.planTier) && (
                 <span style={{ fontSize: 17 }}>
@@ -2392,7 +2559,11 @@ function ProfileView({
           </div>
         </div>
         <div className="sky-rule" style={{ margin: "19px 0" }} />
-        <div className="sky-form">
+        <fieldset
+          className="sky-form"
+          disabled={deleteAccount.isPending}
+          style={{ border: 0, padding: 0, margin: 0 }}
+        >
           <div>
             <label className="sky-label" htmlFor="profile-name">
               Display name
@@ -2403,7 +2574,7 @@ function ProfileView({
               value={name}
               maxLength={SKY_LIMITS.displayName}
               dir="auto"
-              onChange={(event) => edit("name", setName, event.target.value)}
+              onChange={event => edit("name", setName, event.target.value)}
             />
             <small className="sky-field-note">
               {name.length}/{SKY_LIMITS.displayName}
@@ -2420,9 +2591,7 @@ function ProfileView({
               value={bio}
               maxLength={SKY_LIMITS.profileBio}
               dir="auto"
-              onChange={(event) =>
-                edit("profileBio", setBio, event.target.value)
-              }
+              onChange={event => edit("profileBio", setBio, event.target.value)}
               placeholder="What are you exploring?"
             />
             <small className="sky-field-note">
@@ -2434,11 +2603,11 @@ function ProfileView({
             <input
               type="checkbox"
               checked={notifications}
-              onChange={(event) =>
+              onChange={event =>
                 edit(
                   "notificationsEnabled",
                   setNotifications,
-                  event.target.checked,
+                  event.target.checked
                 )
               }
             />{" "}
@@ -2448,7 +2617,7 @@ function ProfileView({
             <input
               type="checkbox"
               checked={aiConsent}
-              onChange={(event) =>
+              onChange={event =>
                 edit("aiProcessingConsent", setAiConsent, event.target.checked)
               }
             />{" "}
@@ -2459,18 +2628,27 @@ function ProfileView({
           <p className="sky-muted">
             AI output can be inaccurate and is not legal, medical, financial, or
             other professional advice. SKY does not currently train models on
-            your content. The configured AI host operator’s data handling must be
-            verified before release. Consent can be withdrawn here.
+            your content. This does not establish the external AI host’s
+            training or retention practices; those remain unverified. Consent
+            can be withdrawn here. See the{" "}
+            <a href="/legal/privacy" target="_blank" rel="noopener noreferrer">
+              Privacy Notice
+            </a>{" "}
+            and{" "}
+            <a href="/legal/ai" target="_blank" rel="noopener noreferrer">
+              AI notice
+            </a>
+            .
           </p>
           <label className="sky-toggle">
             <input
               type="checkbox"
               checked={metricsConsent}
-              onChange={(event) =>
+              onChange={event =>
                 edit(
                   "betaMetricsConsent",
                   setMetricsConsent,
-                  event.target.checked,
+                  event.target.checked
                 )
               }
             />{" "}
@@ -2494,11 +2672,11 @@ function ProfileView({
                     id="profile-decoration"
                     className="sky-select"
                     value={profileDecoration}
-                    onChange={(event) =>
+                    onChange={event =>
                       edit(
                         "profileDecoration",
                         setProfileDecoration,
-                        event.target.value,
+                        event.target.value
                       )
                     }
                   >
@@ -2513,11 +2691,11 @@ function ProfileView({
                     id="profile-accent"
                     className="sky-select"
                     value={profileAccent}
-                    onChange={(event) =>
+                    onChange={event =>
                       edit(
                         "profileAccent",
                         setProfileAccent,
-                        event.target.value,
+                        event.target.value
                       )
                     }
                   >
@@ -2533,11 +2711,11 @@ function ProfileView({
             className="sky-primary-btn"
             style={{ width: "fit-content" }}
             onClick={save}
-            disabled={update.isPending}
+            disabled={update.isPending || deleteAccount.isPending}
           >
             {update.isPending ? "Saving…" : "Save profile"}
           </button>
-        </div>
+        </fieldset>
       </div>
       <FeedbackReviewPanel showToast={showToast} />
       <section className="sky-card pad" style={{ marginTop: 16 }}>
@@ -2558,46 +2736,93 @@ function ProfileView({
           id="delete-confirmation"
           className="sky-input"
           value={deleteConfirmation}
-          onChange={(event) => setDeleteConfirmation(event.target.value)}
+          disabled={deleteAccount.isPending}
+          maxLength={17}
+          onChange={event => setDeleteConfirmation(event.target.value)}
         />
+        <label className="sky-label" htmlFor="closure-current-password">
+          Current password
+        </label>
+        <input
+          id="closure-current-password"
+          className="sky-input"
+          type="password"
+          autoComplete="current-password"
+          value={currentPassword}
+          maxLength={SKY_LIMITS.password}
+          disabled={deleteAccount.isPending}
+          onChange={event => setCurrentPassword(event.target.value)}
+        />
+        <p className="sky-field-note">
+          Your current password is required to close the account. It is not
+          saved in browser storage.
+        </p>
+        <button
+          className="sky-quiet-btn"
+          disabled={deleteAccount.isPending}
+          onClick={() => {
+            if (pendingActions.current.delete) return;
+            setCurrentPassword("");
+            setDeleteConfirmation("");
+          }}
+        >
+          Cancel account closure
+        </button>
         <button
           className="sky-quiet-btn"
           disabled={
             deleteAccount.isPending ||
+            update.isPending ||
+            !currentPassword ||
             deleteConfirmation !== "DELETE MY ACCOUNT"
           }
           onClick={() => {
             if (
               deleteAccount.isPending ||
               pendingActions.current.delete ||
+              update.isPending ||
+              !currentPassword ||
               deleteConfirmation !== "DELETE MY ACCOUNT"
             )
               return;
             if (
               window.confirm(
-                "Close your SKY account and remove private data? Shared teammate work and limited retained records remain.",
+                "Close your SKY account and remove private data? Shared teammate work and limited retained records remain."
               )
             ) {
               pendingActions.current.delete = true;
               setProfileError("");
               deleteAccount.mutate(
-                { confirmation: "DELETE MY ACCOUNT" },
+                { confirmation: "DELETE MY ACCOUNT", currentPassword },
                 {
                   onSuccess: () => {
+                    accountClosed.current = true;
+                    pendingActions.current.delete = false;
+                    dirtyFields.current.clear();
+                    setCurrentPassword("");
+                    setDeleteConfirmation("");
                     broadcastLogout();
                     startEmailLogin();
                   },
-                  onError: () => {
+                  onError: error => {
                     pendingActions.current.delete = false;
-                    setProfileError(
-                      "Account closure failed. No completion is confirmed; retry or contact the beta owner.",
-                    );
-                    showToast(
-                      "Account closure failed. No completion is confirmed; retry or contact the beta owner.",
-                    );
+                    const message = error.message.includes(
+                      "INVALID_CREDENTIALS"
+                    )
+                      ? "The current password is not correct. Account closure was not completed."
+                      : error.message.includes("CURRENT_PASSWORD_REQUIRED")
+                        ? "Enter your current password to close the account."
+                        : error.message.includes("AUTH_RATE_LIMITED")
+                          ? "Too many attempts. Wait before trying account closure again."
+                          : "Account closure was not confirmed. Check account access before trying again or contact support. No automatic retry was made.";
+                    setProfileError(message);
+                    showToast(message);
                   },
-                },
+                }
               );
+            } else {
+              setCurrentPassword("");
+              setDeleteConfirmation("");
             }
           }}
         >
@@ -2625,9 +2850,15 @@ function SettingsPanel({
   const [enabled, setEnabled] = useState(user?.notificationsEnabled ?? true);
   const inFlight = useRef(false);
   const [failure, setFailure] = useState("");
-  useDirtyNavigationGuard(
-    () => enabled !== (user?.notificationsEnabled ?? true),
+  const isDirty = useDirtyNavigationGuard(
+    () => enabled !== (user?.notificationsEnabled ?? true) || inFlight.current,
+    "dialog"
   );
+  const dismiss = () => {
+    if (inFlight.current || update.isPending || !confirmDirtyExit(isDirty))
+      return;
+    close();
+  };
   const save = () => {
     if (inFlight.current || update.isPending) return;
     inFlight.current = true;
@@ -2644,22 +2875,27 @@ function SettingsPanel({
         onError: () => {
           inFlight.current = false;
           setFailure(
-            "Settings could not be saved. Your choice is retained; retry.",
+            "Settings could not be saved. Your choice is retained; retry."
           );
           showToast("Settings could not be saved. Retry when connected.");
         },
-      },
+      }
     );
   };
   return (
-    <Modal title="Workspace settings" close={close} restoreFocus={restoreFocus}>
+    <Modal
+      title="Workspace settings"
+      close={dismiss}
+      dismissDisabled={update.isPending}
+      restoreFocus={restoreFocus}
+    >
       <p>Choose how SKY keeps you aware of feedback and Concierge activity.</p>
       <label className="sky-toggle">
         <input
           type="checkbox"
           checked={enabled}
           disabled={update.isPending}
-          onChange={(event) => setEnabled(event.target.checked)}
+          onChange={event => setEnabled(event.target.checked)}
         />{" "}
         Show feedback and Concierge notifications
       </label>
@@ -2696,11 +2932,27 @@ function HelpPanel({
   >("medium");
   const inFlight = useRef(false);
   const [failure, setFailure] = useState("");
-  useDirtyNavigationGuard(
-    () => Boolean(task || blocker) || severity !== "medium",
+  const isDirty = useDirtyNavigationGuard(
+    () => Boolean(task || blocker) || severity !== "medium" || inFlight.current,
+    "dialog"
   );
+  const dismiss = () => {
+    if (
+      inFlight.current ||
+      sendFeedback.isPending ||
+      !confirmDirtyExit(isDirty)
+    )
+      return false;
+    close();
+    return true;
+  };
   return (
-    <Modal title="How SKY works" close={close} restoreFocus={restoreFocus}>
+    <Modal
+      title="How SKY works"
+      close={dismiss}
+      dismissDisabled={sendFeedback.isPending}
+      restoreFocus={restoreFocus}
+    >
       <p>
         SKY is a feedback studio for students doing independent or school-based
         research. Publish the part of the work you want help with, then leave
@@ -2741,7 +2993,8 @@ function HelpPanel({
         disabled={sendFeedback.isPending}
         className="sky-input"
         value={task}
-        onChange={(event) => setTask(event.target.value)}
+        maxLength={160}
+        onChange={event => setTask(event.target.value)}
         placeholder="What were you trying to do?"
       />
       <textarea
@@ -2749,7 +3002,8 @@ function HelpPanel({
         disabled={sendFeedback.isPending}
         className="sky-textarea"
         value={blocker}
-        onChange={(event) => setBlocker(event.target.value)}
+        maxLength={4000}
+        onChange={event => setBlocker(event.target.value)}
         placeholder="What got in the way?"
       />
       <select
@@ -2757,7 +3011,7 @@ function HelpPanel({
         disabled={sendFeedback.isPending}
         className="sky-select"
         value={severity}
-        onChange={(event) => setSeverity(event.target.value as typeof severity)}
+        onChange={event => setSeverity(event.target.value as typeof severity)}
       >
         <option value="low">Low</option>
         <option value="medium">Medium</option>
@@ -2784,16 +3038,18 @@ function HelpPanel({
                 showToast("Thanks. Your beta feedback was saved.");
                 close();
               },
-              onError: () => {
+              onError: error => {
                 inFlight.current = false;
                 setFailure(
-                  "Beta feedback could not be saved. Your text is retained; retry.",
+                  storageErrorMessage(error) ??
+                    "Beta feedback could not be saved. Your text is retained; retry."
                 );
                 showToast(
-                  "Beta feedback could not be saved. Retry when connected.",
+                  storageErrorMessage(error) ??
+                    "Beta feedback could not be saved. Retry when connected."
                 );
               },
-            },
+            }
           );
         }}
         disabled={!task.trim() || !blocker.trim() || sendFeedback.isPending}
@@ -2803,18 +3059,18 @@ function HelpPanel({
       <div className="sky-modal-actions">
         <button
           className="sky-quiet-btn"
+          disabled={sendFeedback.isPending}
           onClick={() => {
-            close();
-            openFocus();
+            if (dismiss()) openFocus();
           }}
         >
           Set my custom focus
         </button>
         <button
           className="sky-primary-btn"
+          disabled={sendFeedback.isPending}
           onClick={() => {
-            close();
-            openGuide();
+            if (dismiss()) openGuide();
           }}
         >
           Replay full tour <ArrowUpRight size={14} />
@@ -2921,7 +3177,7 @@ function WelcomeGuide({
             {step > 0 && (
               <button
                 className="sky-quiet-btn"
-                onClick={() => setStep((value) => value - 1)}
+                onClick={() => setStep(value => value - 1)}
               >
                 Back
               </button>
@@ -2933,7 +3189,7 @@ function WelcomeGuide({
                 if (step === steps.length - 1) {
                   onComplete();
                   close();
-                } else setStep((value) => value + 1);
+                } else setStep(value => value + 1);
               }}
             >
               {step === steps.length - 1 ? "Enter workspace" : "Next"}{" "}
@@ -2982,7 +3238,7 @@ function CheckoutReturnBanner({
 export default function Home() {
   const auth = trpc.auth.me.useQuery();
   const [authorizationState, setAuthorizationState] = useState(
-    getClientAuthorization,
+    getClientAuthorization
   );
   const completeOnboarding = trpc.beta.completeOnboarding.useMutation();
   const betaEvent = trpc.beta.event.useMutation();
@@ -3007,6 +3263,7 @@ export default function Home() {
   )
     retainedUser.current = userQuery.data;
   const user = retainedUser.current;
+  const workspaceAccount = useRef(user?.id);
   const accountChanged = Boolean(user && auth.data && user.id !== auth.data.id);
   const sessionBlocked =
     authorizationState.blocked ||
@@ -3015,6 +3272,7 @@ export default function Home() {
     accountChanged;
   useDirtyNavigationGuard(
     () => composerDirty || researchDirty || hasTeamDrafts(user?.id),
+    "global"
   );
   useEffect(() => {
     const required = () => {
@@ -3067,7 +3325,7 @@ export default function Home() {
       discovery.focus,
       discovery.sort,
       feedGeneration,
-    ]),
+    ])
   );
 
   const utils = trpc.useUtils();
@@ -3094,7 +3352,7 @@ export default function Home() {
     useState<HTMLElement | null>(null);
   const [notificationError, setNotificationError] = useState("");
   const unreadCount =
-    notificationsQuery.data?.filter((item) => !item.readAt).length || 0;
+    notificationsQuery.data?.filter(item => !item.readAt).length || 0;
   const closeSignals = (restore = false) => {
     setSignalsOpen(false);
     const active = document.activeElement;
@@ -3156,10 +3414,10 @@ export default function Home() {
     utils.articles.publishedPage.invalidate();
     utils.articles.feedbackPage.invalidate();
     setFeedOffset(0);
-    setFeedGeneration((value) => value + 1);
-    utils.articles.drafts.invalidate();
+    setFeedGeneration(value => value + 1);
+    void utils.articles.draftsPage.invalidate();
     utils.articles.mine.invalidate();
-    utils.profile.purchases.invalidate();
+    void utils.profile.purchasesPage.invalidate();
   };
   const pendingReturnSearch = useRef(window.location.search);
   const returnAcknowledged = useRef(false);
@@ -3188,12 +3446,12 @@ export default function Home() {
         "productId",
         "amount_cents",
         "amountCents",
-      ].forEach((name) => cleanUrl.searchParams.delete(name));
+      ].forEach(name => cleanUrl.searchParams.delete(name));
       if (cleanUrl.pathname === "/") cleanUrl.pathname = "/dashboard";
       window.history.replaceState(
         {},
         "",
-        `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`,
+        `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`
       );
     }
   }, [auth.data?.id, auth.isError]);
@@ -3216,7 +3474,7 @@ export default function Home() {
     billingPortal.mutate(
       { origin: window.location.origin },
       {
-        onSuccess: (result) => {
+        onSuccess: result => {
           portalInFlight.current = false;
           if (
             !getClientAuthorization().blocked &&
@@ -3227,10 +3485,10 @@ export default function Home() {
         onError: () => {
           portalInFlight.current = false;
           showToast(
-            "Subscription management unavailable. Retry when connected.",
+            "Subscription management unavailable. Retry when connected."
           );
         },
-      },
+      }
     );
   };
   const startCheckout = (productId: ProductId) => {
@@ -3248,18 +3506,18 @@ export default function Home() {
     const key = `user:${ownerId}:product:${productId}`;
     const attemptId = (checkoutAttempts.current[key] ||= getCheckoutAttemptId(
       productId,
-      { userId: ownerId },
+      { userId: ownerId }
     ));
     checkout.mutate(
       { productId, origin: window.location.origin, attemptId },
       {
-        onSuccess: (result) => {
+        onSuccess: result => {
           checkoutInFlight.current = false;
           rememberCheckoutSession(
             productId,
             { userId: ownerId },
             attemptId,
-            result.sessionId,
+            result.sessionId
           );
           if (
             getClientAuthorization().blocked ||
@@ -3269,17 +3527,22 @@ export default function Home() {
           showToast("Opening secure Stripe Checkout…");
           window.location.assign(result.url);
         },
-        onError: (error) => {
+        onError: error => {
           checkoutInFlight.current = false;
+          const storageMessage = storageErrorMessage(error);
+          if (storageMessage) {
+            showToast(storageMessage);
+            return;
+          }
           if (error.message.includes("SUBSCRIPTION_MANAGEMENT_REQUIRED")) {
             openBillingPortal();
             return;
           }
           showToast(
-            "Checkout was not confirmed. Your retry identity is retained; retry when connected.",
+            "Checkout was not confirmed. Your retry identity is retained; retry when connected."
           );
         },
-      },
+      }
     );
   };
   const openedFor = useRef<number | null>(null);
@@ -3295,10 +3558,11 @@ export default function Home() {
   }, [userQuery.data?.id, userQuery.data?.betaMetricsConsent]);
   useEffect(() => {
     if (!user?.id) return;
+    workspaceAccount.current = user.id;
     setDraftToEdit(null);
     setComposerDirty(false);
     setResearchDirty(false);
-    setEditorEpoch((value) => value + 1);
+    setEditorEpoch(value => value + 1);
     setSelectedArticle(null);
     setFocusOpen(false);
     setSettingsOpen(false);
@@ -3307,7 +3571,7 @@ export default function Home() {
     setView("feed");
     setDiscovery({ query: "", sort: "newest", focus: null });
     setFeedOffset(0);
-    setFeedGeneration((value) => value + 1);
+    setFeedGeneration(value => value + 1);
     setBlockedAuthors([]);
     checkoutAttempts.current = {};
     checkoutInFlight.current = false;
@@ -3315,7 +3579,7 @@ export default function Home() {
     try {
       setGuideOpen(
         !user.onboardingCompletedAt &&
-          localStorage.getItem(`sky.welcome-guide-seen:${user.id}`) !== "1",
+          localStorage.getItem(`sky.welcome-guide-seen:${user.id}`) !== "1"
       );
     } catch {
       setGuideOpen(!user.onboardingCompletedAt);
@@ -3363,15 +3627,17 @@ export default function Home() {
       </div>
     );
   const articles = (feedItems as FeedArticle[]).filter(
-    (article) => !blockedAuthors.includes(article.authorId || 0),
+    article => !blockedAuthors.includes(article.authorId || 0)
   );
   const goToView = (next: View) => {
+    if (next === view && selectedArticle === null) return true;
     if (
       ((view === "write" && next !== "write" && composerDirty) ||
         (view === "research" && next !== "research" && researchDirty) ||
-        (view === "teams" && next !== "teams" && hasTeamDrafts(user.id))) &&
+        (view === "teams" && next !== "teams" && hasTeamDrafts(user.id)) ||
+        hasWorkspaceDirtyWork()) &&
       !window.confirm(
-        "Your latest edits are not saved. Leave without saving? Choose Cancel to save or download a copy first.",
+        "Your latest edits are not saved. Leave without saving? Choose Cancel to save or download a copy first."
       )
     )
       return false;
@@ -3383,15 +3649,16 @@ export default function Home() {
     if (
       ((view === "write" && composerDirty) ||
         (view === "research" && researchDirty) ||
-        (view === "teams" && hasTeamDrafts(user.id))) &&
+        (view === "teams" && hasTeamDrafts(user.id)) ||
+        hasWorkspaceDirtyWork()) &&
       !window.confirm(
-        "Start a separate draft? Unsaved changes will be discarded. Cancel to save or download them first.",
+        "Start a separate draft? Unsaved changes will be discarded. Cancel to save or download them first."
       )
     )
       return false;
     setDraftToEdit(null);
     setComposerDirty(false);
-    setEditorEpoch((value) => value + 1);
+    setEditorEpoch(value => value + 1);
     setSelectedArticle(null);
     setView("write");
     return true;
@@ -3402,33 +3669,39 @@ export default function Home() {
     setDialogRestoreFocus(
       document.activeElement instanceof HTMLElement
         ? document.activeElement
-        : null,
+        : null
     );
     setFocusOpen(true);
   };
-  const content = selectedArticle ? (
+  // Keep prior-account selections out of the first accepted-account render.
+  const visibleView = workspaceAccount.current === user.id ? view : "feed";
+  const visibleArticleId =
+    workspaceAccount.current === user.id ? selectedArticle : null;
+  const content = visibleArticleId ? (
     <ArticleView
-      key={selectedArticle}
-      articleId={selectedArticle}
-      back={() => setSelectedArticle(null)}
+      key={`${user.id}:${visibleArticleId}`}
+      articleId={visibleArticleId}
+      back={() => {
+        if (confirmDirtyExit(hasWorkspaceDirtyWork)) setSelectedArticle(null);
+      }}
       showToast={showToast}
       onCommunityChanged={() => {
         setFeedOffset(0);
-        setFeedGeneration((value) => value + 1);
+        setFeedGeneration(value => value + 1);
       }}
-      onBlocked={(authorId) => {
-        setBlockedAuthors((current) => [...current, authorId]);
+      onBlocked={authorId => {
+        setBlockedAuthors(current => [...current, authorId]);
         setFeedOffset(0);
-        setFeedGeneration((value) => value + 1);
+        setFeedGeneration(value => value + 1);
       }}
     />
-  ) : view === "feed" ? (
+  ) : visibleView === "feed" ? (
     <FeedView
       articles={articles}
       user={user}
       setView={navigate}
       discovery={discovery}
-      onDiscoveryChange={(next) => {
+      onDiscoveryChange={next => {
         setDiscovery(next);
         setFeedOffset(0);
       }}
@@ -3438,7 +3711,7 @@ export default function Home() {
         if (!articlesQuery.isFetching && articlesQuery.data?.nextOffset != null)
           setFeedOffset(articlesQuery.data.nextOffset);
       }}
-      openArticle={(article) => setSelectedArticle(article.id)}
+      openArticle={article => setSelectedArticle(article.id)}
       openFocus={openFocusDialog}
       focusReady={Boolean(user.focus)}
       loading={articlesQuery.isLoading}
@@ -3447,7 +3720,7 @@ export default function Home() {
         void articlesQuery.refetch();
       }}
     />
-  ) : view === "write" ? (
+  ) : visibleView === "write" ? (
     <>
       <button
         className="sky-quiet-btn"
@@ -3457,7 +3730,7 @@ export default function Home() {
         Start a separate new draft
       </button>
       <ComposerView
-        key={editorEpoch}
+        key={`${user.id}:${editorEpoch}`}
         onPublished={refresh}
         onDirtyChange={setComposerDirty}
         onDraftSaved={setDraftToEdit}
@@ -3473,33 +3746,40 @@ export default function Home() {
         }}
       />
     </>
-  ) : view === "research" ? (
+  ) : visibleView === "research" ? (
     <ResearchDesk
+      key={user.id}
       user={user}
       showToast={showToast}
       onDirtyChange={setResearchDirty}
     />
-  ) : view === "concierge" ? (
-    <ConciergeView user={user} setView={goToView} showToast={showToast} />
-  ) : view === "library" ? (
+  ) : visibleView === "concierge" ? (
+    <ConciergeView
+      key={user.id}
+      user={user}
+      setView={goToView}
+      showToast={showToast}
+    />
+  ) : visibleView === "library" ? (
     <LibraryView
-      setView={(next) => (next === "write" ? startNewDraft() : goToView(next))}
-      openDraft={(draft) => {
+      key={user.id}
+      setView={next => (next === "write" ? startNewDraft() : goToView(next))}
+      openDraft={draft => {
         if (!goToView("write")) return;
         setComposerDirty(false);
         setDraftToEdit(draft);
-        setEditorEpoch((value) => value + 1);
+        setEditorEpoch(value => value + 1);
         setView("write");
       }}
-      openArticle={(id) => setSelectedArticle(id)}
+      openArticle={id => setSelectedArticle(id)}
     />
-  ) : view === "teams" ? (
+  ) : visibleView === "teams" ? (
     <TeamsView
       user={user}
       showToast={showToast}
       authorizationBlocked={sessionBlocked}
     />
-  ) : view === "plans" ? (
+  ) : visibleView === "plans" ? (
     <PlansView
       user={user}
       checkout={startCheckout}
@@ -3507,8 +3787,9 @@ export default function Home() {
       manage={openBillingPortal}
       pending={checkout.isPending || billingPortal.isPending}
     />
-  ) : view === "shop" ? (
+  ) : visibleView === "shop" ? (
     <ShopView
+      key={user.id}
       user={user}
       checkout={startCheckout}
       showToast={showToast}
@@ -3516,6 +3797,7 @@ export default function Home() {
     />
   ) : (
     <ProfileView
+      key={user.id}
       user={user}
       openFocus={openFocusDialog}
       showToast={showToast}
@@ -3524,11 +3806,11 @@ export default function Home() {
   );
   return (
     <div className="sky-app">
-      <Nav view={view} setView={navigate} user={user} />
+      <Nav view={visibleView} setView={navigate} user={user} />
       <div className="sky-main">
         <Topbar
-          view={view}
-          setView={(next) =>
+          view={visibleView}
+          setView={next =>
             next === "write" ? startNewDraft() : goToView(next)
           }
           user={user}
@@ -3536,12 +3818,12 @@ export default function Home() {
           unreadCount={unreadCount}
           notificationTrigger={notificationTrigger}
           helpTrigger={helpTrigger}
-          onNotify={() => setSignalsOpen((value) => !value)}
+          onNotify={() => setSignalsOpen(value => !value)}
           onSettings={() => {
             setDialogRestoreFocus(
               document.activeElement instanceof HTMLElement
                 ? document.activeElement
-                : null,
+                : null
             );
             setSettingsOpen(true);
           }}
@@ -3570,7 +3852,7 @@ export default function Home() {
                 onClick={() => {
                   if (
                     !window.confirm(
-                      "Switch accounts and discard this page's unsaved work? Cancel to copy or download it first.",
+                      "Switch accounts and discard this page's unsaved work? Cancel to copy or download it first."
                     )
                   )
                     return;
@@ -3618,7 +3900,7 @@ export default function Home() {
             ref={notificationPanel}
             role="region"
             aria-label="Recent signals"
-            onKeyDown={(event) => {
+            onKeyDown={event => {
               if (event.key === "Escape" && !event.nativeEvent?.isComposing) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -3662,10 +3944,10 @@ export default function Home() {
                     onError: () => {
                       notificationMarkInFlight.current = false;
                       setNotificationError(
-                        "Notifications could not be marked read. Retry.",
+                        "Notifications could not be marked read. Retry."
                       );
                       showToast(
-                        "Notifications could not be marked read. Retry.",
+                        "Notifications could not be marked read. Retry."
                       );
                     },
                   });
@@ -3697,9 +3979,9 @@ export default function Home() {
                     {[...notificationsQuery.data]
                       .sort(
                         (a, b) =>
-                          Number(Boolean(a.readAt)) - Number(Boolean(b.readAt)),
+                          Number(Boolean(a.readAt)) - Number(Boolean(b.readAt))
                       )
-                      .map((item) => (
+                      .map(item => (
                         <li key={item.id} className="sky-activity-row">
                           <span>
                             <strong>{item.title}</strong>
@@ -3774,7 +4056,7 @@ export default function Home() {
               onSuccess: refresh,
               onError: () =>
                 showToast(
-                  "Tour complete on this device. The server could not record completion; retry from Help.",
+                  "Tour complete on this device. The server could not record completion; retry from Help."
                 ),
             })
           }

@@ -12,6 +12,12 @@ import {
 import { trpc } from "@/lib/trpc";
 import { useQueryClient } from "@tanstack/react-query";
 import { getQueryKey } from "@trpc/react-query";
+import {
+  flattenHistoryPages,
+  HistoryPagination,
+  nextHistoryPage,
+} from "@/lib/pagination";
+import { storageErrorMessage } from "@/lib/storageErrors";
 
 type Phase = "beta" | "public";
 type QueueName = "focuses" | "feedback" | "appeals" | "reports" | "blockers";
@@ -199,9 +205,10 @@ export function OwnerDecision({
               setStagedDecision(undefined);
             } catch (failure) {
               setError(
-                ownerActionError(
-                  failure instanceof Error ? failure.message : ""
-                )
+                storageErrorMessage(failure) ??
+                  ownerActionError(
+                    failure instanceof Error ? failure.message : ""
+                  )
               );
             } finally {
               setPending(false);
@@ -332,10 +339,50 @@ export default function OwnerDashboard() {
     { days },
     { enabled: ownerEnabled, retry: false }
   );
-  const queues = trpc.owner.reviewQueue.useQuery(undefined, {
-    enabled: ownerEnabled,
-    retry: false,
-  });
+  const feedbackPage = trpc.owner.pendingFeedbackPage.useInfiniteQuery(
+    { limit: 30 },
+    { enabled: ownerEnabled, getNextPageParam: nextHistoryPage, retry: false }
+  );
+  const focusPage = trpc.owner.pendingFocusPage.useInfiniteQuery(
+    { limit: 30 },
+    { enabled: ownerEnabled, getNextPageParam: nextHistoryPage, retry: false }
+  );
+  const blockersPage = trpc.owner.blockersPage.useInfiniteQuery(
+    { limit: 30 },
+    { enabled: ownerEnabled, getNextPageParam: nextHistoryPage, retry: false }
+  );
+  // Preserve existing item shapes/rendering, without claiming a complete queue.
+  const queues = {
+    data: ownerEnabled
+      ? {
+          feedback: flattenHistoryPages(
+            feedbackPage.data,
+            item => item.feedback.id
+          ),
+          focuses: flattenHistoryPages(focusPage.data),
+          blockers: flattenHistoryPages(blockersPage.data),
+        }
+      : undefined,
+    isLoading:
+      feedbackPage.isLoading || focusPage.isLoading || blockersPage.isLoading,
+    isError: feedbackPage.isError || focusPage.isError || blockersPage.isError,
+    isFetching:
+      feedbackPage.isFetching ||
+      focusPage.isFetching ||
+      blockersPage.isFetching,
+    refetch: () =>
+      Promise.all([
+        feedbackPage.refetch(),
+        focusPage.refetch(),
+        blockersPage.refetch(),
+      ]),
+  };
+  const selectedQueuePage =
+    queueName === "focuses"
+      ? focusPage
+      : queueName === "blockers"
+        ? blockersPage
+        : feedbackPage;
   const activeReportsPage = trpc.owner.reportsPage.useQuery(
     { status: "open", limit: 100, offset: activeOffset },
     { enabled: ownerEnabled, retry: false }
@@ -369,7 +416,9 @@ export default function OwnerDashboard() {
   const accessDenied = [
     analytics,
     activation,
-    queues,
+    feedbackPage,
+    focusPage,
+    blockersPage,
     activeReportsPage,
     ...(includeClosed ? [closedReportsPage] : []),
     ...mutations,
@@ -575,7 +624,7 @@ export default function OwnerDashboard() {
   const isOpen = (report: { status: string }) =>
     report.status === "open" || report.status === "reviewing";
   const isReportQueue = queueName === "reports" || queueName === "appeals";
-  const activeReportItems: NonNullable<typeof queues.data>["reports"] =
+  const activeReportItems: NonNullable<typeof activeReportsPage.data>["items"] =
     activeReportsPage.data?.items ?? [];
   const appeals = activeReportItems.filter(
     report => report.targetType === "feedback_appeal"
@@ -641,7 +690,7 @@ export default function OwnerDashboard() {
     return filtered.length ? (
       filtered.map(report => {
         const linkedFeedback =
-          appeal && !queues.isError && !queues.isLoading
+          appeal && !feedbackPage.isError && !feedbackPage.isLoading
             ? queueData?.feedback.find(
                 item => item.feedback.id === report.targetId
               )
@@ -691,9 +740,9 @@ export default function OwnerDashboard() {
             )}
             {appeal && !linkedFeedback && (
               <p className="owner-ui-subtle">
-                The pending feedback is not in this queue. Refresh before
-                deciding. Updating the appeal report alone does not approve
-                feedback or grant a reward.
+                This feedback is not in the loaded pending-feedback pages. Load
+                older Feedback or refresh before deciding. Updating the appeal
+                report alone does not approve feedback or grant a reward.
               </p>
             )}
             {report.targetType === "article" && (
@@ -1236,18 +1285,25 @@ export default function OwnerDashboard() {
                 ? activeReportsPage.data &&
                   !activeReportsPage.isError &&
                   !activeReportsPage.isLoading
-                  ? `(${counts[name]})`
+                  ? `(${counts[name]} loaded)`
                   : "(—)"
-                : queueData && !queues.isError
-                  ? `(${counts[name]})`
+                : queueData &&
+                    !(
+                      name === "focuses"
+                        ? focusPage
+                        : name === "blockers"
+                          ? blockersPage
+                          : feedbackPage
+                    ).isError
+                  ? `(${counts[name]} loaded)`
                   : "(—)"}
             </button>
           ))}
         </div>
         <p className="owner-ui-subtle">
-          Appeals and Reports counts show active items on the loaded report
-          page, not backlog totals. Page through active work independently of
-          closed history.
+          Counts and search cover loaded items only, not backlog totals. Load
+          older Focus, Feedback and Blockers independently. Appeals and Reports
+          use the existing active report pages, independently of closed history.
         </p>
         <div className="owner-ui-filters">
           <label>
@@ -1273,9 +1329,9 @@ export default function OwnerDashboard() {
         </div>
         <div id="owner-active-queue" aria-busy={queues.isFetching}>
           <QueueState
-            loading={!isReportQueue && queues.isLoading}
-            error={!isReportQueue && (queues.isError || !queueData)}
-            retry={() => void queues.refetch()}
+            loading={!isReportQueue && selectedQueuePage.isLoading}
+            error={!isReportQueue && (selectedQueuePage.isError || !queueData)}
+            retry={() => void selectedQueuePage.refetch()}
           >
             {queueData &&
               queueName === "focuses" &&
@@ -1511,6 +1567,22 @@ export default function OwnerDashboard() {
                 );
               })()}
           </QueueState>
+          {!isReportQueue && ownerEnabled && !accessDenied && (
+            <HistoryPagination
+              count={counts[queueName]}
+              noun={
+                queueName === "focuses"
+                  ? "focus reviews"
+                  : queueName === "feedback"
+                    ? "feedback reviews"
+                    : "blockers"
+              }
+              hasNextPage={selectedQueuePage.hasNextPage}
+              isFetching={selectedQueuePage.isFetching}
+              disabled={reviewBusy}
+              loadMore={() => selectedQueuePage.fetchNextPage()}
+            />
+          )}
         </div>
       </section>
     </main>

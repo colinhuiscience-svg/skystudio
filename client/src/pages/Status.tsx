@@ -72,15 +72,20 @@ export default function Status() {
           restore evidence are separate.
         </p>
         <section className="sky-card pad">
-          <h2 className="sky-card-title">
-            {loading
-              ? "Checking service…"
-              : data?.coreStatus === "healthy"
-                ? "Core server is responding"
-                : "Service could not be confirmed"}
-          </h2>
+          <div role="status" aria-live="polite" aria-atomic="true">
+            <h2 className="sky-card-title">
+              {loading
+                ? "Checking service…"
+                : data?.coreStatus === "healthy"
+                  ? "Core server is responding"
+                  : "Service could not be confirmed"}
+              {!loading &&
+                data &&
+                ` · ${Object.values(data.checks).filter(Boolean).length} of ${Object.keys(data.checks).length} checks passed`}
+            </h2>
+          </div>
           <p>
-            {data?.launchReady === true
+            {!loading && data?.launchReady === true
               ? "Launch gates have been explicitly verified."
               : "External launch gates are not verified. Publication remains a separate owner decision."}
           </p>

@@ -22,8 +22,11 @@ The SKY service connects with:
 ```env
 QWEN_BASE_URL=http://ollama:11434/v1/chat/completions
 QWEN_MODEL=sky-qwen-guide
+QWEN_ALLOW_LOCAL_HTTP=true
 ```
 
-Self-hosting removes per-prompt provider charges and external token allowances. It is not literally unlimited: throughput, simultaneous users, context length, and response time are limited by the host's CPU, RAM, storage, and optional GPU. If the Qwen endpoint is offline, SKY reports the Concierge as unavailable and refunds any consumed Concierge credit.
+The local HTTP exception applies only to supported controlled local service names. Public Qwen endpoints require HTTPS and host-enforced authentication or protected networking; an Ollama API key alone does not secure its listener. The recipe does not prove a trained model is deployed.
+
+Self-hosting avoids per-token model-provider charges within the selected host allowance. CPU, RAM, storage, bandwidth and response budgets still limit service. SKY attempts a context-bound credit return after a failed funded Concierge turn and reports whether it was returned, not returned or unconfirmed; it does not promise an unconditional refund.
 
 Platform login, storage, payments and service contracts live in the Webdev shared references. `server/_core/publicConfig.ts` exposes only named public runtime values; private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.

@@ -1,3 +1,8 @@
+import {
+  storageBudgetGlobals,
+  withStorageBudgetQueries,
+  clearStorageTestEnvironment,
+} from "./storage-budget-compat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expression,
@@ -8,7 +13,18 @@ import {
   state,
 } from "./db-beta-mock";
 
-vi.mock("../drizzle/schema", () => schema);
+vi.mock("../drizzle/schema", () => ({
+  ...schema,
+  paperAnnotationOperations: new Proxy(
+    { $name: "paperAnnotationOperations" },
+    {
+      get: (target, key: string) =>
+        key === "$name"
+          ? target.$name
+          : { table: "paperAnnotationOperations", key },
+    }
+  ),
+}));
 vi.mock("drizzle-orm", () => ({
   eq: (...a: any[]) => expression("eq", ...a),
   and: (...a: any[]) => expression("and", ...a),
@@ -26,12 +42,25 @@ import { createPool as mockedCreatePool } from "mysql2/promise";
 import { drizzle as mockedDrizzle } from "drizzle-orm/mysql2";
 import * as mockedSchema from "../drizzle/schema";
 // Only the isolated process has a synthetic DSN; host configuration stays empty.
-const db: typeof import("./db") = loadIntegratedSource("./db.ts", {
+const storageGlobals = {
   ...mockedSchema,
-  ...Object.fromEntries(["eq", "and", "or", "gte", "gt", "isNull"].map(op => [op, (...args: unknown[]) => expression(op, ...args)])),
-  desc: (column: unknown) => column, sql: tagged, ENV: {},
-  drizzle: mockedDrizzle, createPool: mockedCreatePool,
-}, { DATABASE_URL: "mysql://mock-only.invalid/test" });
+  ...Object.fromEntries(
+    ["eq", "and", "or", "gte", "gt", "isNull"].map(op => [
+      op,
+      (...args: unknown[]) => expression(op, ...args),
+    ])
+  ),
+  desc: (column: unknown) => column,
+  sql: tagged,
+  ENV: {},
+  drizzle: mockedDrizzle,
+  createPool: mockedCreatePool,
+};
+const db: typeof import("./db") = loadIntegratedSource(
+  "./db.ts",
+  { ...storageGlobals, ...storageBudgetGlobals(storageGlobals) },
+  { DATABASE_URL: "mysql://mock-only.invalid/test" }
+);
 
 // Extend the existing in-memory test seam with the note unique-key upsert.
 // Its transaction queue simulates serialization; it cannot validate MySQL locks.
@@ -66,7 +95,11 @@ function makeNoteDb() {
       },
     };
   };
-  return mock;
+  return withStorageBudgetQueries(
+    mock,
+    () => state.rows,
+    () => state.operations
+  );
 }
 
 const note = (content: string) => ({
@@ -79,6 +112,7 @@ const note = (content: string) => ({
 const upserts = () => state.operations.filter(op => op.kind === "upsert");
 
 beforeEach(() => {
+  clearStorageTestEnvironment(vi.stubEnv);
   reset();
   expect(process.env.DATABASE_URL).toBe("");
   state.rows.users.push(
@@ -109,7 +143,9 @@ describe("research notes optimistic concurrency (mocked database)", () => {
       state.rows.researchNotes[0].content
     );
     expect(
-      state.operations.filter(op => op.kind === "lock").map(op => op.table)
+      state.operations
+        .filter(op => op.kind === "lock" && !op.storageBudget)
+        .map(op => op.table)
     ).toEqual([
       "users",
       "savedPapers",
@@ -200,7 +236,10 @@ describe("research notes optimistic concurrency (mocked database)", () => {
     ).rejects.toThrow("USER_NOT_FOUND");
     expect(
       state.operations.filter(
-        op => op.kind === "lock" && op.table === "researchNotes"
+        op =>
+          op.kind === "lock" &&
+          !op.storageBudget &&
+          op.table === "researchNotes"
       )
     ).toHaveLength(0);
     expect(upserts()).toHaveLength(0);
@@ -232,4 +271,8 @@ describe("research notes optimistic concurrency (mocked database)", () => {
   });
 });
 
-afterEach(() => { expect(process.env.DATABASE_URL).toBe(""); vi.unstubAllEnvs(); });
+afterEach(() => {
+  expect(process.env.DRIZZLE_DATABASE_URL).toBe("");
+  expect(process.env.DATABASE_URL).toBe("");
+  vi.unstubAllEnvs();
+});

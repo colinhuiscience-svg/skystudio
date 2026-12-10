@@ -57,7 +57,12 @@ vi.mock("react", async importOriginal => {
   };
 });
 
-vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ cancelQueries: vi.fn(async () => undefined), removeQueries: vi.fn() }) }));
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({
+    cancelQueries: vi.fn(async () => undefined),
+    removeQueries: vi.fn(),
+  }),
+}));
 vi.mock("@trpc/react-query", () => ({ getQueryKey: () => [["owner"]] }));
 
 vi.mock("@/lib/trpc", () => {
@@ -82,11 +87,24 @@ vi.mock("@/lib/trpc", () => {
     fixtures.queries.push({ name, enabled: options?.enabled });
     return {
       data,
-      isLoading: fixtures.loading === name,
-      isFetching: fixtures.loading === name,
-      isError: fixtures.error === name,
+      isLoading:
+        fixtures.loading === name ||
+        (fixtures.loading === "queues" &&
+          ["feedbackPage", "focusPage", "blockersPage"].includes(name)),
+      isFetching:
+        fixtures.loading === name ||
+        (fixtures.loading === "queues" &&
+          ["feedbackPage", "focusPage", "blockersPage"].includes(name)),
+      isError:
+        fixtures.error === name ||
+        (fixtures.error === "queues" &&
+          ["feedbackPage", "focusPage", "blockersPage"].includes(name)),
       error:
-        fixtures.error === name ? { message: fixtures.errorMessage } : null,
+        fixtures.error === name ||
+        (fixtures.error === "queues" &&
+          ["feedbackPage", "focusPage", "blockersPage"].includes(name))
+          ? { message: fixtures.errorMessage }
+          : null,
       refetch: vi.fn(async () => {
         fixtures.refetches.push(name);
         return { data, isError: false };
@@ -105,6 +123,97 @@ vi.mock("@/lib/trpc", () => {
     error: null,
     reset: vi.fn(),
   });
+  const queueData = () => ({
+    feedback: fixtures.empty ? [] : [feedback],
+    focuses: fixtures.empty
+      ? []
+      : [
+          {
+            id: 2,
+            name: "Focus student",
+            focus: "Atmospheric physics",
+            focusValidated: false,
+            focusValidationNote:
+              "Provider unavailable; manual validation required",
+            updatedAt: "2026-12-01T09:00:00Z",
+          },
+        ],
+    reports: fixtures.empty
+      ? []
+      : [
+          {
+            id: 6,
+            reporterId: 2,
+            targetType: "feedback_appeal",
+            targetId: 12,
+            reason: "feedback_appeal",
+            details: "Please reconsider the specific control-group suggestion.",
+            evidence: null,
+            status: "open",
+            reviewerNote: null,
+            createdAt: new Date("2026-12-01T09:00:00Z"),
+          },
+          {
+            id: 7,
+            reporterId: 5,
+            targetType: "article",
+            targetId: 40,
+            reason: "Attribution concern",
+            details: "Reported article details",
+            evidence: "Evidence supplied by student",
+            status: "reviewing",
+            reviewerNote: "Initial recorded review note",
+            createdAt: new Date("2026-12-01T09:00:00Z"),
+          },
+          {
+            id: 8,
+            reporterId: 5,
+            targetType: "user",
+            targetId: 3,
+            reason: "Closed report fixture",
+            details: "This should not be displayed by default",
+            evidence: null,
+            status: "resolved",
+            reviewerNote: null,
+            createdAt: new Date("2026-12-01T09:00:00Z"),
+          },
+        ],
+    blockers: fixtures.empty
+      ? []
+      : [
+          {
+            id: 9,
+            userId: 5,
+            task: "Save an annotation",
+            blocker: "The save button did not complete",
+            severity: "high",
+            details: "Open a paper and save a note",
+            status: "open",
+            followUp: false,
+            createdAt: new Date("2026-12-01T09:00:00Z"),
+          },
+          {
+            id: 10,
+            userId: 6,
+            task: "Restore a draft",
+            blocker: "The revision list did not load",
+            severity: "medium",
+            details: null,
+            status: "triaged",
+            followUp: true,
+            createdAt: new Date("2026-12-01T09:00:00Z"),
+          },
+        ],
+  });
+  const historyQuery = (name: string, items: unknown[], options: any) => ({
+    ...query(
+      name,
+      { pages: [{ items, nextCursor: null }], pageParams: [0] },
+      options
+    ),
+    hasNextPage: false,
+    fetchNextPage: vi.fn(),
+  });
   return {
     trpc: {
       owner: {
@@ -118,10 +227,46 @@ vi.mock("@/lib/trpc", () => {
         },
         unlock: { useMutation: () => mutation("unlock") },
         lock: { useMutation: () => mutation("lock") },
-        reportsPage: { useQuery: (input: any, options: any) => query("reportsPage", { items: fixtures.empty || input.status === "closed" ? [] : [
-          { id: 6, reporterId: 2, targetType: "feedback_appeal", targetId: 12, reason: "feedback_appeal", details: "Please reconsider the specific control-group suggestion.", evidence: null, status: "open", reviewerNote: null, createdAt: new Date("2026-12-01T09:00:00Z") },
-          { id: 7, reporterId: 5, targetType: "article", targetId: 40, reason: "Attribution concern", details: "Reported article details", evidence: "Evidence supplied by student", status: "reviewing", reviewerNote: "Initial recorded review note", createdAt: new Date("2026-12-01T09:00:00Z") },
-        ], nextOffset: null }, options) },
+        reportsPage: {
+          useQuery: (input: any, options: any) =>
+            query(
+              "reportsPage",
+              {
+                items:
+                  fixtures.empty || input.status === "closed"
+                    ? []
+                    : [
+                        {
+                          id: 6,
+                          reporterId: 2,
+                          targetType: "feedback_appeal",
+                          targetId: 12,
+                          reason: "feedback_appeal",
+                          details:
+                            "Please reconsider the specific control-group suggestion.",
+                          evidence: null,
+                          status: "open",
+                          reviewerNote: null,
+                          createdAt: new Date("2026-12-01T09:00:00Z"),
+                        },
+                        {
+                          id: 7,
+                          reporterId: 5,
+                          targetType: "article",
+                          targetId: 40,
+                          reason: "Attribution concern",
+                          details: "Reported article details",
+                          evidence: "Evidence supplied by student",
+                          status: "reviewing",
+                          reviewerNote: "Initial recorded review note",
+                          createdAt: new Date("2026-12-01T09:00:00Z"),
+                        },
+                      ],
+                nextOffset: null,
+              },
+              options
+            ),
+        },
         analytics: {
           useQuery: (_input: unknown, options: { enabled?: boolean }) =>
             query(
@@ -160,95 +305,17 @@ vi.mock("@/lib/trpc", () => {
               options
             ),
         },
-        reviewQueue: {
-          useQuery: (_input: unknown, options: { enabled?: boolean }) =>
-            query(
-              "queues",
-              {
-                feedback: fixtures.empty ? [] : [feedback],
-                focuses: fixtures.empty
-                  ? []
-                  : [
-                      {
-                        id: 2,
-                        name: "Focus student",
-                        focus: "Atmospheric physics",
-                        focusValidated: false,
-                        focusValidationNote:
-                          "Provider unavailable; manual validation required",
-                        updatedAt: "2026-12-01T09:00:00Z",
-                      },
-                    ],
-                reports: fixtures.empty
-                  ? []
-                  : [
-                      {
-                        id: 6,
-                        reporterId: 2,
-                        targetType: "feedback_appeal",
-                        targetId: 12,
-                        reason: "feedback_appeal",
-                        details:
-                          "Please reconsider the specific control-group suggestion.",
-                        evidence: null,
-                        status: "open",
-                        reviewerNote: null,
-                        createdAt: new Date("2026-12-01T09:00:00Z"),
-                      },
-                      {
-                        id: 7,
-                        reporterId: 5,
-                        targetType: "article",
-                        targetId: 40,
-                        reason: "Attribution concern",
-                        details: "Reported article details",
-                        evidence: "Evidence supplied by student",
-                        status: "reviewing",
-                        reviewerNote: "Initial recorded review note",
-                        createdAt: new Date("2026-12-01T09:00:00Z"),
-                      },
-                      {
-                        id: 8,
-                        reporterId: 5,
-                        targetType: "user",
-                        targetId: 3,
-                        reason: "Closed report fixture",
-                        details: "This should not be displayed by default",
-                        evidence: null,
-                        status: "resolved",
-                        reviewerNote: null,
-                        createdAt: new Date("2026-12-01T09:00:00Z"),
-                      },
-                    ],
-                blockers: fixtures.empty
-                  ? []
-                  : [
-                      {
-                        id: 9,
-                        userId: 5,
-                        task: "Save an annotation",
-                        blocker: "The save button did not complete",
-                        severity: "high",
-                        details: "Open a paper and save a note",
-                        status: "open",
-                        followUp: false,
-                        createdAt: new Date("2026-12-01T09:00:00Z"),
-                      },
-                      {
-                        id: 10,
-                        userId: 6,
-                        task: "Restore a draft",
-                        blocker: "The revision list did not load",
-                        severity: "medium",
-                        details: null,
-                        status: "triaged",
-                        followUp: true,
-                        createdAt: new Date("2026-12-01T09:00:00Z"),
-                      },
-                    ],
-              },
-              options
-            ),
+        pendingFeedbackPage: {
+          useInfiniteQuery: (_input: unknown, options: any) =>
+            historyQuery("feedbackPage", queueData().feedback, options),
+        },
+        pendingFocusPage: {
+          useInfiniteQuery: (_input: unknown, options: any) =>
+            historyQuery("focusPage", queueData().focuses, options),
+        },
+        blockersPage: {
+          useInfiniteQuery: (_input: unknown, options: any) =>
+            historyQuery("blockersPage", queueData().blockers, options),
         },
         reviewFeedback: { useMutation: () => mutation("reviewFeedback") },
         reviewFocus: { useMutation: () => mutation("reviewFocus") },
@@ -319,17 +386,20 @@ describe("owner-only operations SSR", () => {
     ).toBe(true);
   });
 
-  it.each(["analytics", "activation", "queues"])(
-    "hides every queue and metric after an owner denial from %s",
-    name => {
-      fixtures.error = name;
-      fixtures.errorMessage = "OWNER_ACCESS_REQUIRED";
-      const html = render();
-      expect(html).toContain("Cached private data is hidden");
-      expect(html).not.toContain("Atmospheric physics");
-      expect(html).not.toContain("Opt-in events");
-    }
-  );
+  it.each([
+    "analytics",
+    "activation",
+    "feedbackPage",
+    "focusPage",
+    "blockersPage",
+  ])("hides every queue and metric after an owner denial from %s", name => {
+    fixtures.error = name;
+    fixtures.errorMessage = "OWNER_ACCESS_REQUIRED";
+    const html = render();
+    expect(html).toContain("Cached private data is hidden");
+    expect(html).not.toContain("Atmospheric physics");
+    expect(html).not.toContain("Opt-in events");
+  });
 
   it("keeps independent review queues usable when operational analytics fails", () => {
     fixtures.error = "analytics";
@@ -354,9 +424,9 @@ describe("owner-only operations SSR", () => {
     expect(html).toContain("Provider unavailable; manual validation required");
     expect(html).toContain("Approve focus");
     expect(html).toContain("Reject focus");
-    expect(html).toContain("Focus (1)");
-    expect(html).toContain("Appeals (1)");
-    expect(html).toContain("Reports (1)");
+    expect(html).toContain("Focus (1 loaded)");
+    expect(html).toContain("Appeals (1 loaded)");
+    expect(html).toContain("Reports (1 loaded)");
     expect(fixtures.mutations).toEqual([]);
   });
 
@@ -547,7 +617,9 @@ describe("owner item action contracts with mocked RPCs", () => {
     return item!;
   };
   const expectRefresh = () => {
-    expect(fixtures.refetches).toContain("queues");
+    expect(fixtures.refetches).toEqual(
+      expect.arrayContaining(["feedbackPage", "focusPage", "blockersPage"])
+    );
     expect(fixtures.refetches).toContain("analytics");
     expect(fixtures.mutations).not.toContain("setPhase");
   };
@@ -559,7 +631,13 @@ describe("owner item action contracts with mocked RPCs", () => {
       expect(fixtures.payloads).toEqual([
         {
           name: "reviewFocus",
-          input: { userId: 2, approved: status === "approved", reason, expectedFocus: "Atmospheric physics", expectedStatus: "Provider unavailable; manual validation required" },
+          input: {
+            userId: 2,
+            approved: status === "approved",
+            reason,
+            expectedFocus: "Atmospheric physics",
+            expectedStatus: "Provider unavailable; manual validation required",
+          },
         },
       ]);
       expectRefresh();

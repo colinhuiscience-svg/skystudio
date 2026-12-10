@@ -1,8 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearStorageTestEnvironment } from "./storage-budget-compat";
+
+const storage = vi.hoisted(() => ({
+  db: null as any,
+  state: null as any,
+  reset: null as any,
+}));
 
 const mocks = vi.hoisted(() => ({
   getUserById: vi.fn(),
   getArticleById: vi.fn(),
+  preflightFeedbackStorage: vi.fn(),
   addPendingFeedback: vi.fn(),
   addFeedback: vi.fn(),
   updateProfile: vi.fn(),
@@ -29,18 +37,58 @@ const mocks = vi.hoisted(() => ({
   isOwnerRequest: vi.fn(),
   getPhase: vi.fn(),
 }));
-vi.mock("./db", () => ({
-  ...mocks,
-  ACTIVATION_EVENT_SOURCES: [
-    "studio",
-    "manual",
-    "autosave",
-    "onboarding",
-    "paper_desk",
-    "composer",
-    "peer_feedback",
-  ],
-}));
+vi.mock("./db", async () => {
+  const fake = await import("./db-beta-mock");
+  const { loadIntegratedSource, makeExtendedDb } =
+    await import("./tests-integration-fix-runtime.mjs");
+  const { storageBudgetGlobals, withStorageBudgetQueries } =
+    await import("./storage-budget-compat");
+  const globals = {
+    ...fake.schema,
+    ...Object.fromEntries(
+      [
+        "eq",
+        "and",
+        "or",
+        "gte",
+        "gt",
+        "isNull",
+        "inArray",
+        "notInArray",
+        "like",
+        "desc",
+      ].map(op => [op, (...args: unknown[]) => fake.expression(op, ...args)])
+    ),
+    sql: fake.tagged,
+    ENV: {},
+    createPool: () => ({}),
+    drizzle: () =>
+      withStorageBudgetQueries(
+        makeExtendedDb(fake.state),
+        () => fake.state.rows,
+        () => fake.state.operations
+      ),
+  };
+  storage.state = fake.state;
+  storage.reset = fake.reset;
+  storage.db = loadIntegratedSource(
+    "./db.ts",
+    { ...globals, ...storageBudgetGlobals(globals) },
+    { DATABASE_URL: "mysql://mock-only.invalid/test" }
+  );
+  return {
+    ...mocks,
+    ACTIVATION_EVENT_SOURCES: [
+      "studio",
+      "manual",
+      "autosave",
+      "onboarding",
+      "paper_desk",
+      "composer",
+      "peer_feedback",
+    ],
+  };
+});
 vi.mock("./ai", () => ({
   reviewFeedback: mocks.reviewFeedback,
   conciergeReply: mocks.conciergeReply,
@@ -69,9 +117,25 @@ const caller = (
     res: {} as never,
   });
 beforeEach(() => {
+  clearStorageTestEnvironment(vi.stubEnv);
+  storage.reset();
+  storage.state.rows.paperAnnotationOperations = [];
   vi.clearAllMocks();
+  mocks.preflightFeedbackStorage.mockImplementation(
+    async (userId: number, articleId: number, body: string) => {
+      const currentUser = await mocks.getUserById(userId);
+      storage.state.rows.users = currentUser
+        ? [{ ...currentUser, coins: 10 }]
+        : [];
+      return storage.db.preflightFeedbackStorage(userId, articleId, body);
+    }
+  );
   mocks.isOwnerRequest.mockResolvedValue(false);
   mocks.getPhase.mockResolvedValue("beta");
+});
+afterEach(() => {
+  expect(process.env.DATABASE_URL).toBe("");
+  vi.unstubAllEnvs();
 });
 const admittedUser = (id: number, aiProcessingConsent: boolean) => ({
   id,
@@ -136,7 +200,44 @@ describe("beta API privacy and consent", () => {
       body: "Check the measurement baseline before repeating this test.",
     });
     expect(mocks.reviewFeedback).not.toHaveBeenCalled();
+    expect(mocks.preflightFeedbackStorage).toHaveBeenCalledWith(
+      1,
+      3,
+      "Check the measurement baseline before repeating this test."
+    );
     expect(mocks.addPendingFeedback).toHaveBeenCalled();
+  });
+  it("real feedback capacity denial prevents inference and pending insertion", async () => {
+    mocks.getUserById.mockImplementation(async (id: number) =>
+      admittedUser(id, true)
+    );
+    mocks.getArticleById.mockResolvedValue({
+      id: 3,
+      authorId: 2,
+      status: "published",
+      moderationHidden: false,
+      title: "Study",
+      body: "Research",
+    });
+    storage.state.rows.feedback = Array.from({ length: 2_000 }, (_, id) => ({
+      id: id + 1,
+      articleId: 3,
+      authorId: 1,
+      body: "retained feedback",
+      createdAt: new Date("2025-01-01"),
+    }));
+    await expect(
+      caller().feedback.submit({
+        articleId: 3,
+        body: "Compare the baseline before repeating the measurement.",
+      })
+    ).rejects.toMatchObject({
+      message: "STORAGE_LIMIT_REACHED",
+      code: "PRECONDITION_FAILED",
+    });
+    expect(mocks.reviewFeedback).not.toHaveBeenCalled();
+    expect(mocks.addPendingFeedback).not.toHaveBeenCalled();
+    expect(storage.state.rows.feedback).toHaveLength(2_000);
   });
   it("requires all team participants' consent before any credit consumption or model request", async () => {
     mocks.getUserById.mockResolvedValue({

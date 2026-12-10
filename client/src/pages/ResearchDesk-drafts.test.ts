@@ -47,6 +47,7 @@ const fixture = vi.hoisted(() => ({
   papers: [] as Paper[],
   marks: [] as Mark[],
   retryReady: false,
+  hasOlderMarks: false,
   retryResponse: undefined as unknown,
   toasts: [] as string[],
   effects: [] as { effect: () => void | (() => void); deps?: unknown[] }[],
@@ -107,17 +108,51 @@ vi.mock("@/lib/trpc", () => {
     trpc: {
       useUtils: () => ({
         profile: { me: { invalidate: vi.fn() } },
+        client: {
+          research: {
+            annotationsPage: {
+              query: async (input: any) => ({
+                items: await fixture.fetchAnnotations(input),
+                nextCursor: null,
+              }),
+            },
+          },
+        },
         research: {
           noteForEdit: { fetch: vi.fn() },
-          annotations: { fetch: fixture.fetchAnnotations },
+          annotationsPage: {
+            invalidate: fixture.refetch,
+            cancel: vi.fn(async () => undefined),
+            setInfiniteData: vi.fn(),
+          },
         },
       }),
       research: {
         search: { useQuery: () => query([]) },
-        library: { useQuery: () => query(fixture.papers) },
-        annotations: {
-          useQuery: ({ paperId }: { paperId: number }) =>
-            query(fixture.marks.filter(mark => mark.paperId === paperId)),
+        libraryPage: {
+          useInfiniteQuery: () => ({
+            ...query({
+              pages: [{ items: fixture.papers, nextCursor: null }],
+              pageParams: [0],
+            }),
+            hasNextPage: false,
+            fetchNextPage: vi.fn(),
+          }),
+        },
+        annotationsPage: {
+          useInfiniteQuery: ({ paperId }: { paperId: number }) => ({
+            ...query({
+              pages: [
+                {
+                  items: fixture.marks.filter(mark => mark.paperId === paperId),
+                  nextCursor: fixture.hasOlderMarks ? 30 : null,
+                },
+              ],
+              pageParams: [0],
+            }),
+            hasNextPage: fixture.hasOlderMarks,
+            fetchNextPage: vi.fn(),
+          }),
         },
         annotationRetryReady: {
           useQuery: () => ({
@@ -310,6 +345,7 @@ beforeEach(() => {
   fixture.sent = [];
   fixture.marks = [];
   fixture.retryReady = false;
+  fixture.hasOlderMarks = false;
   fixture.retryResponse = undefined;
   fixture.toasts = [];
   fixture.effects = [];
@@ -372,10 +408,12 @@ describe("Paper Desk annotation drafts, synthetic RPC completion", () => {
         })
     );
     click("Refresh saved marks to check");
-    expect(fixture.fetchAnnotations).toHaveBeenLastCalledWith(
-      { paperId: 1 },
-      { staleTime: 0 }
-    );
+    await Promise.resolve(); // Exact-paper cached reads are canceled first.
+    expect(fixture.fetchAnnotations).toHaveBeenLastCalledWith({
+      paperId: 1,
+      limit: 30,
+      cursor: 0,
+    });
     openPaper("Paper Two");
     openPaper("Paper One");
     resolve([]);
@@ -1213,7 +1251,7 @@ describe("Paper Desk highlight source styles", () => {
     openPaper("Paper One");
     expect(text(tree)).toContain("Mark display is paused");
     expect(nodes().filter(node => node.type === "mark")).toHaveLength(0);
-    click("Show all marks (may slow this page)");
+    click("Show loaded marks (may slow this page)");
     expect(nodes().filter(node => node.type === "mark")).toHaveLength(1);
     expect(text(tree)).not.toContain("Mark display is paused");
   });
@@ -1317,4 +1355,160 @@ describe("Paper Desk highlight source styles", () => {
         .className
     ).toBe("research-underline");
   });
+});
+
+describe("Deployment storage denial recovery on the real Paper Desk", () => {
+  it.each([
+    [true, "STORAGE_LIMIT_REACHED"],
+    [true, "WRITE_RATE_LIMITED"],
+    [false, "STORAGE_LIMIT_REACHED"],
+    [false, "WRITE_RATE_LIMITED"],
+  ])(
+    "retains a separate submitted snapshot and retires a definitive denial (safe=%s, %s)",
+    (safe, code) => {
+      fixture.retryReady = safe;
+      render();
+      compose("Alpha finding", "Submitted note to retain");
+      click("Save mark");
+      compose("Beta method", "Newer local draft");
+      openPaper("Paper Two");
+      settle(safe ? "annotateOnce" : "annotate", null, false, new Error(code));
+      expectDraft("", "");
+      openPaper("Paper One");
+      expectDraft("Beta method", "Newer local draft");
+      expect(text(tree)).toContain("Passage: Alpha finding");
+      expect(text(tree)).toContain("Note: Submitted note to retain");
+      expect(text(tree)).not.toContain("previous mark save was not confirmed");
+      expect(button("Save mark").props.disabled).toBe(false);
+      expectNavigationWarning(true);
+      const before = fixture.sent.length;
+      render();
+      render();
+      expect(fixture.sent).toHaveLength(before); // No capacity-triggered retry.
+      click("Save mark");
+      expect(fixture.sent.at(-1)?.input).toMatchObject({
+        paperId: 1,
+        quote: "Beta method",
+        note: "Newer local draft",
+      });
+    }
+  );
+
+  it.each([
+    "STORAGE_CHECK_UNAVAILABLE",
+    "STORAGE_LIMIT_REACHED:driver detail",
+    "connection dropped",
+  ])("does not retire an ambiguous save identity for %s", code => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "Keep the retry identity");
+    click("Save mark");
+    const operationId = fixture.sent.at(-1)?.input.operationId;
+    settle("annotateOnce", null, false, new Error(code));
+    expect(text(tree)).toContain("previous mark save was not confirmed");
+    expectDraft("Alpha finding", "Keep the retry identity");
+    click("Retry previous mark");
+    expect(fixture.sent.at(-1)?.input.operationId).toBe(operationId);
+    expect(fixture.toasts.join(" ")).not.toContain("driver detail");
+  });
+
+  it.each([true, false])(
+    "a definitive restore denial preserves details but does not block other removals (safe=%s)",
+    safe => {
+      fixture.retryReady = safe;
+      render();
+      prepareRemoval();
+      fixture.marks = [
+        {
+          id: 10,
+          paperId: 1,
+          quote: "Beta method",
+          color: "green",
+          style: "underline",
+          note: "other mark",
+        },
+      ];
+      render();
+      compose("Gamma", "Unrelated local draft");
+      click("Undo removal");
+      settle(
+        safe ? "annotateOnce" : "annotate",
+        null,
+        false,
+        new Error("STORAGE_LIMIT_REACHED")
+      );
+      expectDraft("Gamma", "Unrelated local draft");
+      expect(text(tree)).toContain("Passage: Alpha finding");
+      expect(text(tree)).toContain("Note: original");
+      expect(text(tree)).not.toContain(
+        "Undo removal of “Alpha finding” was not confirmed"
+      );
+      expect(field("Delete annotation: Beta method").props.disabled).toBe(
+        false
+      );
+      expectNavigationWarning(true);
+    }
+  );
+
+  it("invalidates the submitted paper's paginated marks after a late save, not the active observer", () => {
+    fixture.retryReady = true;
+    render();
+    compose("Alpha finding", "First paper");
+    click("Save mark");
+    openPaper("Paper Two");
+    fixture.refetch.mockClear();
+    settle("annotateOnce", { status: "saved", id: 61 });
+    expect(fixture.refetch).toHaveBeenCalledWith({ paperId: 1 });
+    expect(fixture.refetch).not.toHaveBeenCalledWith({ paperId: 2 });
+  });
+
+  it("invalidates all loaded pages for the removed mark's exact paper after selection changes", () => {
+    fixture.marks = [
+      {
+        id: 9,
+        paperId: 1,
+        quote: "Alpha finding",
+        color: "yellow",
+        style: "highlight",
+        note: "retain for undo",
+      },
+    ];
+    render();
+    field("Delete annotation: Alpha finding").props.onClick();
+    render();
+    openPaper("Paper Two");
+    fixture.refetch.mockClear();
+    settle("delete", { status: "removed" });
+    expect(fixture.refetch).toHaveBeenCalledWith({ paperId: 1 });
+    expect(fixture.refetch).not.toHaveBeenCalledWith({ paperId: 2 });
+    openPaper("Paper One");
+    click("Undo removal");
+    expect(fixture.sent.at(-1)?.input.note).toBe("retain for undo");
+  });
+});
+
+it("explains that older marks are not loaded or highlighted and shows the accurate loaded count", () => {
+  fixture.hasOlderMarks = true;
+  fixture.marks = [
+    {
+      id: 1,
+      paperId: 1,
+      quote: "Alpha finding",
+      color: "yellow",
+      style: "highlight",
+      note: null,
+    },
+  ];
+  render();
+  expect(text(tree)).toContain("1 saved marks loaded.");
+  expect(text(tree)).toContain("Older marks are not yet loaded or highlighted");
+  expect(nodes().filter(node => node.type === "mark")).toHaveLength(1);
+  const control = nodes().find(
+    node =>
+      typeof node.type === "function" &&
+      node.type.name === "HistoryPagination" &&
+      node.props.noun === "marks"
+  );
+  expect(control?.props).toMatchObject({ count: 1, hasNextPage: true });
+  expect(fixture.fetchAnnotations).not.toHaveBeenCalled();
 });

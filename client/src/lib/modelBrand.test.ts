@@ -134,8 +134,10 @@ describe("public product labels and unchanged safety boundaries", () => {
     );
     expect(home).toContain("feedback to the configured SKY0.1 service");
     expect(home).toContain(
-      "The configured AI host operator’s data handling must be verified before release."
+      "This does not establish the external AI host’s training or retention practices; those remain unverified."
     );
+    expect(home).toContain('href="/legal/privacy"');
+    expect(home).toContain('href="/legal/ai"');
     expect(home).toContain("Consent can be withdrawn here.");
   });
 

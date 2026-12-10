@@ -23,7 +23,7 @@ beforeEach(() => {
     "QWEN_QUEUE_TIMEOUT_MS",
   ])
     vi.stubEnv(name, "");
-  vi.stubEnv("QWEN_BASE_URL", "http://qwen.test/v1");
+  vi.stubEnv("QWEN_BASE_URL", "https://qwen.test/v1");
   vi.stubEnv("QWEN_MODEL", MODEL);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(result()));
 });
@@ -57,7 +57,7 @@ describe("beta Qwen configuration and identity boundaries", () => {
     const ai = await import("./ai");
     await ai.conciergeReply([], "What assumption should I test?");
     expect(fetch).toHaveBeenCalledWith(
-      "http://qwen.test/v1/chat/completions",
+      "https://qwen.test/v1/chat/completions",
       expect.objectContaining({
         redirect: "error",
         signal: expect.any(AbortSignal),
@@ -82,7 +82,7 @@ describe("beta Qwen configuration and identity boundaries", () => {
     vi.stubEnv("QWEN_MODEL", "");
     vi.stubEnv(
       "OLLAMA_BASE_URL",
-      "http://ollama.test:11434/v1/chat/completions"
+      "https://ollama.test:11434/v1/chat/completions"
     );
     vi.stubEnv("OLLAMA_MODEL", "qwen2.5:7b");
     vi.mocked(fetch).mockResolvedValue(
@@ -91,7 +91,7 @@ describe("beta Qwen configuration and identity boundaries", () => {
     const ai = await import("./ai");
     await ai.conciergeReply([], "My question");
     expect(fetch).toHaveBeenCalledWith(
-      "http://ollama.test:11434/v1/chat/completions",
+      "https://ollama.test:11434/v1/chat/completions",
       expect.anything()
     );
   });
@@ -113,9 +113,9 @@ describe("beta Qwen configuration and identity boundaries", () => {
   it.each([
     "ftp://qwen.test/v1",
     "http://user:secret@qwen.test/v1",
-    "http://qwen.test/v1?key=secret",
-    "http://qwen.test/v1#secret",
-    "http://qwen.test/unrecognized",
+    "https://qwen.test/v1?key=secret",
+    "https://qwen.test/v1#secret",
+    "https://qwen.test/unrecognized",
   ])("rejects unsafe or ambiguous endpoint %s", async endpoint => {
     vi.stubEnv("QWEN_BASE_URL", endpoint);
     const ai = await import("./ai");
@@ -267,7 +267,7 @@ describe("beta Qwen response and resource safety", () => {
     expect(fetch).not.toHaveBeenCalled();
     await ai.conciergeReply(
       Array.from({ length: 10 }, (_, i) => ({
-        role: i % 2 ? "assistant" as const : "user" as const,
+        role: i % 2 ? ("assistant" as const) : ("user" as const),
         content: `My turn ${i}`,
       })),
       "My question"

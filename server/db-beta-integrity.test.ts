@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  storageBudgetGlobals,
+  withStorageBudgetQueries,
+  clearStorageTestEnvironment,
+} from "./storage-budget-compat";
+import {
   expression,
   tagged,
   makeDb,
@@ -7,7 +12,18 @@ import {
   schema,
   state,
 } from "./db-beta-mock";
-vi.mock("../drizzle/schema", () => schema);
+vi.mock("../drizzle/schema", () => ({
+  ...schema,
+  paperAnnotationOperations: new Proxy(
+    { $name: "paperAnnotationOperations" },
+    {
+      get: (target, key: string) =>
+        key === "$name"
+          ? target.$name
+          : { table: "paperAnnotationOperations", key },
+    }
+  ),
+}));
 vi.mock("drizzle-orm", () => ({
   eq: (...a: any[]) => expression("eq", ...a),
   and: (...a: any[]) => expression("and", ...a),
@@ -18,22 +34,53 @@ vi.mock("drizzle-orm", () => ({
   desc: (a: any) => a,
   sql: tagged,
 }));
-vi.mock("drizzle-orm/mysql2", () => ({ drizzle: vi.fn(() => makeExtendedDb(state)) }));
+vi.mock("drizzle-orm/mysql2", () => ({
+  drizzle: vi.fn(() =>
+    withStorageBudgetQueries(
+      makeExtendedDb(state),
+      () => state.rows,
+      () => state.operations
+    )
+  ),
+}));
 vi.mock("mysql2/promise", () => ({
   createPool: vi.fn(() => ({ testPool: true })),
 }));
-import { loadIntegratedSource, makeExtendedDb } from "./tests-integration-fix-runtime.mjs";
+import {
+  loadIntegratedSource,
+  makeExtendedDb,
+} from "./tests-integration-fix-runtime.mjs";
 import { createPool as mockedCreatePool } from "mysql2/promise";
 import { drizzle as mockedDrizzle } from "drizzle-orm/mysql2";
 import * as mockedSchema from "../drizzle/schema";
 // Only the VM process has a synthetic DSN; real getDb and transaction bodies
 // run unchanged against the mocked driver. The host environment stays empty.
-const db: typeof import("./db") = loadIntegratedSource("./db.ts", {
+const storageGlobals = {
   ...mockedSchema,
-  ...Object.fromEntries(["eq", "and", "or", "gte", "gt", "isNull", "inArray", "notInArray", "like"].map(op => [op, (...args: unknown[]) => expression(op, ...args)])),
-  desc: (column: unknown) => column,
-  sql: tagged, ENV: {}, drizzle: mockedDrizzle, createPool: mockedCreatePool,
-}, { DATABASE_URL: "mysql://mock-only.invalid/test" });
+  ...Object.fromEntries(
+    [
+      "eq",
+      "and",
+      "or",
+      "gte",
+      "gt",
+      "isNull",
+      "inArray",
+      "notInArray",
+      "like",
+    ].map(op => [op, (...args: unknown[]) => expression(op, ...args)])
+  ),
+  desc: (column: unknown) => expression("desc", column),
+  sql: tagged,
+  ENV: {},
+  drizzle: mockedDrizzle,
+  createPool: mockedCreatePool,
+};
+const db: typeof import("./db") = loadIntegratedSource(
+  "./db.ts",
+  { ...storageGlobals, ...storageBudgetGlobals(storageGlobals) },
+  { DATABASE_URL: "mysql://mock-only.invalid/test" }
+);
 import { createPool } from "mysql2/promise";
 const draft = {
   id: 7,
@@ -60,7 +107,9 @@ function user(id = 1, coins = 1) {
   };
 }
 beforeEach(() => {
+  clearStorageTestEnvironment(vi.stubEnv);
   reset();
+  state.rows.paperAnnotationOperations = [];
   expect(process.env.DATABASE_URL).toBe("");
   state.rows.users.push(user());
   state.rows.articles.push({
@@ -441,10 +490,15 @@ describe("beta DB integrity (mocked; never opens a database)", () => {
       { id: 2, userAId: 1, userBId: 5 }
     );
     // A partnership occupies capacity only while both original members stay active.
-    state.rows.teams.push({ id: 10, partnershipId: 1 }, { id: 11, partnershipId: 2 });
+    state.rows.teams.push(
+      { id: 10, partnershipId: 1 },
+      { id: 11, partnershipId: 2 }
+    );
     state.rows.teamMembers.push(
-      { id: 10, teamId: 10, userId: 1 }, { id: 11, teamId: 10, userId: 4 },
-      { id: 12, teamId: 11, userId: 1 }, { id: 13, teamId: 11, userId: 5 },
+      { id: 10, teamId: 10, userId: 1 },
+      { id: 11, teamId: 10, userId: 4 },
+      { id: 12, teamId: 11, userId: 1 },
+      { id: 13, teamId: 11, userId: 5 }
     );
     const result = await Promise.allSettled([
       db.requestPartnership(1, 2),
@@ -509,7 +563,10 @@ describe("beta DB integrity (mocked; never opens a database)", () => {
   it("historical content author consent is required even after leaving a team", async () => {
     state.rows.users.push({ ...user(2), aiProcessingConsent: false });
     state.rows.users.push(user(3));
-    state.rows.teamMembers.push({ id: 1, userId: 1, teamId: 3 }, { id: 2, userId: 3, teamId: 3 });
+    state.rows.teamMembers.push(
+      { id: 1, userId: 1, teamId: 3 },
+      { id: 2, userId: 3, teamId: 3 }
+    );
     state.rows.teamConciergeMessages.push({
       id: 1,
       userId: 2,
@@ -581,6 +638,7 @@ describe("beta DB integrity (mocked; never opens a database)", () => {
       userId: 1,
       paperId: 4,
       quote: "old",
+      createdAt: new Date("2025-01-01"),
     });
     await db.addPaperAnnotation(1, 4, {
       quote: "new",
@@ -588,8 +646,12 @@ describe("beta DB integrity (mocked; never opens a database)", () => {
       style: "underline",
     });
     expect((await db.listPaperAnnotations(1, 4)).map(r => r.style)).toEqual([
-      "highlight",
       "underline",
+      "highlight",
+    ]);
+    expect((await db.listPaperAnnotations(1, 4)).map(r => r.quote)).toEqual([
+      "new",
+      "old",
     ]);
   });
   it("owner metrics use predefined names without returning metadata or arbitrary events", async () => {
@@ -860,10 +922,14 @@ describe("retirement persistence boundaries", () => {
   });
 });
 
-const { setArticleVisibility }: typeof import("./betaModeration") = loadIntegratedSource("./betaModeration.ts", {
-  ...mockedSchema, getDb: db.getDb, notifyLockedUser: db.notifyLockedUser,
-  eq: (...args: unknown[]) => expression("eq", ...args), and: (...args: unknown[]) => expression("and", ...args),
-});
+const { setArticleVisibility }: typeof import("./betaModeration") =
+  loadIntegratedSource("./betaModeration.ts", {
+    ...mockedSchema,
+    getDb: db.getDb,
+    notifyLockedUser: db.notifyLockedUser,
+    eq: (...args: unknown[]) => expression("eq", ...args),
+    and: (...args: unknown[]) => expression("and", ...args),
+  });
 
 describe("late private writes and decision notification boundaries", () => {
   it.each(["reset", "verification", "blocker", "report"])(
@@ -915,7 +981,9 @@ describe("late private writes and decision notification boundaries", () => {
     });
     const snapshot = { expectedFocus: "Science", expectedStatus: "" };
     await db.reviewFocus(1, true, "Private reviewer reasoning", snapshot);
-    await expect(db.reviewFocus(1, true, "Private reviewer reasoning", snapshot)).rejects.toThrow("FOCUS_REVIEW_CONFLICT");
+    await expect(
+      db.reviewFocus(1, true, "Private reviewer reasoning", snapshot)
+    ).rejects.toThrow("FOCUS_REVIEW_CONFLICT");
     expect(state.rows.notifications).toHaveLength(1);
     expect(state.rows.notifications[0]).toMatchObject({
       userId: 1,
@@ -1149,4 +1217,7 @@ describe("feedback submission retry identity", () => {
   });
 });
 
-afterEach(() => { expect(process.env.DATABASE_URL).toBe(""); vi.unstubAllEnvs(); });
+afterEach(() => {
+  expect(process.env.DATABASE_URL).toBe("");
+  vi.unstubAllEnvs();
+});
